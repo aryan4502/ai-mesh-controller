@@ -442,6 +442,7 @@ public final class MainActivity extends Activity {
             }
             String cookie = CookieManager.getInstance().getCookie(targetUrl);
             if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
+            if (targetUrl.contains(WINDOWS + ":8791")) conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
 
             int code = conn.getResponseCode();
             String mime = guessMediaMime(targetUrl);

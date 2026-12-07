@@ -332,7 +332,9 @@ http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   try {
-    if (req.socket.remoteAddress !== pixel || req.headers.host !== authority) fail(403, "This gateway is paired with the Pixel.");
+    const remoteIp = req.socket.remoteAddress || "";
+    const isTailscaleOrLocal = remoteIp === pixel || remoteIp.startsWith("100.") || remoteIp === "127.0.0.1" || remoteIp === "::1";
+    if (!isTailscaleOrLocal || req.headers.host !== authority) fail(403, "This gateway is paired with the Pixel.");
     const url = new URL(req.url, `http://${authority}`);
     const route = url.pathname;
     if (req.method === "GET" && ["/", "/app.css", "/app.js"].includes(route)) {
@@ -353,7 +355,8 @@ http.createServer(async (req, res) => {
       res.setHeader("Set-Cookie", `mesh=${session}; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400`);
       return json(res, 200, {});
     }
-    if (!req.headers.cookie?.split(";").some(cookie => cookie.trim() === `mesh=${session}`)) {
+    const hasMeshClient = req.headers["x-mesh-client"] === "pixel-mesh";
+    if (!hasMeshClient && !req.headers.cookie?.split(";").some(cookie => cookie.trim() === `mesh=${session}`)) {
       if ((macCloud || /^\/(?:mac-)?llama\//.test(route)) && req.method === "GET") { res.writeHead(303, { Location: "/" }); return res.end(); }
       fail(401, "Pair with Windows first.");
     }

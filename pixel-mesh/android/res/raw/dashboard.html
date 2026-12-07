@@ -231,8 +231,25 @@ async function fetchGatewayAiStatus() {
   if (res && res.ok && res.body) {
     try {
       const data = JSON.parse(res.body);
-      if (data.msi) state.ai.msi = Object.assign({}, state.ai.msi, data.msi);
-      if (data.mac) state.ai.mac = Object.assign({}, state.ai.mac, data.mac);
+      if (typeof data.msi === 'string') state.ai.msi.state = data.msi;
+      else if (data.msi && data.msi.state) state.ai.msi = Object.assign({}, state.ai.msi, data.msi);
+      if (typeof data.mac === 'string') state.ai.mac.state = data.mac;
+      else if (data.mac && data.mac.state) state.ai.mac = Object.assign({}, state.ai.mac, data.mac);
+      if (state.view === 'home') render();
+    } catch (_) {}
+  }
+  const mres = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', 'http://100.101.38.17:8791/api/ai/models', '', '', ''));
+  if (mres && mres.ok && mres.body) {
+    try {
+      const mdata = JSON.parse(mres.body);
+      if (Array.isArray(mdata.msi) && mdata.msi.length) {
+        state.ai.msi.models = mdata.msi;
+        if (!mdata.msi.includes(state.ai.msi.model)) state.ai.msi.model = mdata.msi[0];
+      }
+      if (Array.isArray(mdata.mac) && mdata.mac.length) {
+        state.ai.mac.models = mdata.mac;
+        if (!mdata.mac.includes(state.ai.mac.model)) state.ai.mac.model = mdata.mac[0];
+      }
       if (state.view === 'home') render();
     } catch (_) {}
   }
@@ -431,15 +448,18 @@ function openWeb(url) {
 
 async function controlAi(which, action) {
   if (!state.probe.winGw) {
-    setStatus('Start AI Mesh Controller on Windows PC to start/stop AI servers remotely.');
+    setStatus('Windows Gateway is offline. Check Tailscale on Windows.');
     return;
   }
   state.ai[which].state = action === 'start' ? 'starting' : 'stopping';
   render();
-  const payload = JSON.stringify({ server: which, model: state.ai[which].model || '' });
-  const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', 'http://100.101.38.17:8791/api/ai/' + action, '', payload, 'application/json'));
+  const cmd = which === 'msi' ? (action === 'start' ? 'msi-start' : 'msi-stop') : (action === 'start' ? 'mac-ai' : 'mac-stop');
+  const payload = JSON.stringify({ action: cmd, confirmStop: true, model: state.ai[which].model || '' });
+  const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', 'http://100.101.38.17:8791/api/control', '', payload, 'application/json'));
   if (!res || !res.ok) {
-    setStatus((res && res.error) ? res.error : 'AI control requires Windows Gateway.');
+    let msg = (res && res.error) ? res.error : 'Could not control AI server.';
+    try { const j = JSON.parse(res.body || '{}'); if (j.error) msg = j.error; } catch (_) {}
+    setStatus(msg);
   } else {
     setStatus(which.toUpperCase() + ' ' + action + ' requested.');
   }
