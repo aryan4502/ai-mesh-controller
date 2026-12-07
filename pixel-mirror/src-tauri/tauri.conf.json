@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Pixel Mirror",
+  "version": "0.1.0",
+  "identifier": "com.aryan.pixelmirror",
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1421",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      { "label": "control", "title": "Pixel Mirror", "width": 940, "height": 710, "minWidth": 760, "minHeight": 570, "backgroundColor": "#111217" },
+      { "label": "phone", "title": "Pixel 9a", "url": "/?phone=1", "width": 442, "height": 842, "minWidth": 200, "minHeight": 60, "decorations": false, "transparent": true, "visible": false, "alwaysOnTop": true, "backgroundColor": "#00000000" }
+    ],
+    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "nsis",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": { "../vendor/scrcpy/": "scrcpy/" }
+  }
+}

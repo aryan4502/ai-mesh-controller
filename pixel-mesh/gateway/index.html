@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pixel Mesh</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><main>
+  <header><span class="app-mark" aria-hidden="true"></span><h1>Pixel Mesh</h1></header>
+  <p id="status" role="status"></p>
+  <form id="pair" hidden><h2>Pair with Windows</h2><label for="code">Code shown by the Windows gateway</label><input id="code" autocomplete="off" required><button>Pair device</button></form>
+  <div id="workspace" hidden>
+    <section id="home">
+      <h2>Storage</h2>
+      <div class="storage-group">
+        <button class="device" id="windows-files"><i class="device-icon drive-icon" aria-hidden="true"></i><span class="device-text"><strong>Windows Files</strong><small>Desktop, Downloads and more</small></span></button>
+        <button class="device" id="mac-files"><i class="device-icon laptop-icon" aria-hidden="true"></i><span class="device-text"><strong>MacBook Cloud</strong><small>MacBook Air vault</small></span></button>
+        <button class="device" id="samsung-files"><i class="device-icon phone-icon" aria-hidden="true"></i><span class="device-text"><strong>Samsung Storage</strong><small>Phone files</small></span></button>
+      </div>
+      <h2>AI servers</h2>
+      <div class="ai-group">
+        <article><div><strong>MSI Workstation</strong><span class="subtitle" id="msi-state">Checking…</span><label class="model-choice" for="msi-model">Installed model<select id="msi-model" disabled><option>Checking models…</option></select></label></div><div class="actions" id="msi-actions"></div></article>
+        <article><div><strong>MacBook Air</strong><span class="subtitle" id="mac-state">Checking…</span><label class="model-choice" for="mac-model">Installed model<select id="mac-model" disabled><option>Checking models…</option></select></label></div><div class="actions" id="mac-actions"></div><p>Starting MacBook AI pauses MacBook Cloud.</p></article>
+      </div>
+    </section>
+    <section id="files" hidden>
+      <div class="section-head"><h2 id="files-title">Files</h2><button data-home>Devices</button></div>
+      <section id="phone-overview" aria-label="Samsung device stats" hidden>
+        <div><span>Internal storage</span><strong id="phone-free"></strong><span id="phone-capacity"></span></div>
+        <div><span>RAM</span><strong id="phone-ram"></strong><span>Used / total</span></div>
+      </section>
+      <nav id="phone-quick-folders" aria-label="Quick folders" hidden></nav>
+      <p id="capacity"></p><div class="file-toolbar actions"><button id="up">Up</button><button id="folder">New folder</button><label class="button" for="pick">Upload</label><input type="file" id="pick" hidden></div>
+      <p id="path" aria-label="Current folder"></p><input type="search" id="file-search" aria-label="Filter this folder" placeholder="Filter this folder"><progress id="upload-progress" max="100" hidden></progress><ul id="entries"></ul><p id="empty-list" hidden>No matching items.</p>
+      <a id="phone-trash" href="http://100.94.14.87:8005/trash" hidden>Trash and recovery</a>
+    </section>
+    <section id="chat" hidden>
+      <div class="section-head"><h2 id="chat-title">Llama Chat</h2><button data-home>Devices</button></div>
+      <div class="waiting"><strong id="chat-state" role="status">Checking server</strong><p id="chat-note"></p><label class="model-choice" for="chat-model">Installed model<select id="chat-model" disabled></select></label><div class="actions" id="chat-actions"></div></div>
+    </section>
+  </div>
+</main>
+<dialog id="msi-stop-confirm" aria-labelledby="msi-stop-heading">
+  <form method="dialog">
+    <h2 id="msi-stop-heading">Stop MSI AI on Windows?</h2>
+    <p>This stops the server for both your PC and phone. Check that no important chat or task is running on the PC.</p>
+    <div class="actions"><button value="cancel" autofocus>Keep running</button><button value="stop">Stop MSI AI</button></div>
+  </form>
+</dialog>
+</body></html>

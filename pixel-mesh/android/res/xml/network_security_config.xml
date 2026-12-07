@@ -1,0 +1,8 @@
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>100.101.38.17</domain>
+        <domain>100.126.122.104</domain>
+        <domain>100.94.14.87</domain>
+    </domain-config>
+</network-security-config>

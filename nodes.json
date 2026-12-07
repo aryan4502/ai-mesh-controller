@@ -1,0 +1,109 @@
+{
+  "nodes": [
+    {
+      "id": "macbook-air",
+      "name": "MacBook Air (Zorin)",
+      "role": "always_on",
+      "model": "Qwen",
+      "url": "http://100.126.122.104:8080",
+      "files_url": "http://100.126.122.104:8005/vault",
+      "control_url": "http://100.126.122.104:8005",
+      "tailscale_url": null,
+      "use_tailscale": false,
+      "auto_start": false,
+      "locked": true,
+      "auto_update_port": false,
+      "enabled": true,
+      "priority": 1
+    },
+    {
+      "id": "msi-workstation",
+      "name": "MSI Workstation",
+      "role": "manual_local",
+      "model": "Qwen3.5-9B",
+      "url": "http://127.0.0.1:8080",
+      "files_url": null,
+      "control_url": null,
+      "tailscale_url": "http://100.101.38.17:8080",
+      "use_tailscale": false,
+      "auto_start": false,
+      "locked": true,
+      "auto_update_port": false,
+      "enabled": true,
+      "priority": 2
+    }
+  ],
+  "ai_profiles": [],
+  "storage_targets": [
+    {
+      "id": "macbook-vault",
+      "label": "MacBook Cloud",
+      "device": "MacBook Air (Zorin)",
+      "base_url": "http://100.126.122.104:8005/vault",
+      "username": "aryan",
+      "password": "OiuwWZdz9vzB_M5nDrEJhOKdKPvhlWA7",
+      "quick_paths": [
+        {
+          "label": "MeshCloud",
+          "path": ""
+        },
+        {
+          "label": "Desktop",
+          "path": "Desktop"
+        },
+        {
+          "label": "Downloads",
+          "path": "Downloads"
+        },
+        {
+          "label": "Documents",
+          "path": "Documents"
+        }
+      ],
+      "locked": true,
+      "auto_update_port": false,
+      "enabled": true
+    },
+    {
+      "id": "samsung-storage",
+      "label": "Samsung Storage",
+      "device": "Samsung Phone (Termux)",
+      "base_url": "http://100.94.14.87:8005",
+      "username": "",
+      "password": "",
+      "quick_paths": [
+        {
+          "label": "Root",
+          "path": ""
+        },
+        {
+          "label": "DCIM",
+          "path": "DCIM"
+        },
+        {
+          "label": "Download",
+          "path": "Download"
+        },
+        {
+          "label": "Documents",
+          "path": "Documents"
+        },
+        {
+          "label": "Pictures",
+          "path": "Pictures"
+        },
+        {
+          "label": "Movies",
+          "path": "Movies"
+        },
+        {
+          "label": "Music",
+          "path": "Music"
+        }
+      ],
+      "locked": true,
+      "auto_update_port": false,
+      "enabled": true
+    }
+  ]
+}
