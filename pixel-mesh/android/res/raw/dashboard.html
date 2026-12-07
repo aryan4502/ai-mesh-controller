@@ -159,8 +159,8 @@ let state = {
     winGw: false
   },
   ai: {
-    msi: { state: 'checking', model: '', models: [] },
-    mac: { state: 'checking', model: '', models: [] }
+    msi: { state: 'checking', model: 'Qwen3.5-9B', models: ['Qwen3.5-9B'] },
+    mac: { state: 'checking', model: 'Qwen', models: ['Qwen'] }
   },
   customAis: JSON.parse(localStorage.getItem('pm_custom_ais') || '[]'),
   vaultAuth: localStorage.getItem('pm_vault_auth') || ''
@@ -253,7 +253,7 @@ function renderAiControls(which, chatUrl) {
   const isBusy = info.state === 'starting' || info.state === 'stopping';
   const label = isReady ? 'Ready' : (info.state === 'starting' ? 'Starting...' : (info.state === 'stopping' ? 'Stopping...' : 'Stopped'));
   const online = isReady;
-  const models = info.models && info.models.length ? info.models : [which === 'msi' ? 'Default PC model' : 'Default Mac model'];
+  const models = info.models && info.models.length ? info.models : [which === 'msi' ? 'Qwen3.5-9B' : 'Qwen'];
   const opts = models.map(m => `<option value="${esc(m)}" ${m === info.model ? 'selected' : ''}>${esc(m)}</option>`).join('');
 
   let btns = '';
@@ -363,7 +363,7 @@ function render() {
             ${filtered.map(it => {
               const sel = state.selected.has(it.relPath);
               const isImg = !it.isDir && /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(it.name);
-              const ico = it.isDir ? '📁' : (isImg ? `<img src="${esc(it.url)}" loading="lazy" alt="">` : fileIcon(it.name));
+              const ico = it.isDir ? '📁' : (isImg ? `<img src="${esc(mediaSrc(it.url))}" loading="lazy" alt="">` : fileIcon(it.name));
               return `
                 <li>
                   <div class="entry ${sel ? 'selected' : ''}"
@@ -371,7 +371,7 @@ function render() {
                        oncontextmenu="event.preventDefault();toggleSelect('${esc(it.relPath)}')">
                     <div class="entry-ico">${ico}</div>
                     <span>${esc(it.name)}</span>
-                    <small>${it.isDir ? 'DIR' : esc(it.size || '')}</small>
+                    <small>${it.isDir ? 'Folder' : esc(it.size || '')}</small>
                   </div>
                 </li>
               `;
@@ -402,6 +402,13 @@ function render() {
       ${listHtml}
     </section>
   `;
+}
+
+function mediaSrc(url) {
+  if (window.MeshBridge && typeof MeshBridge.mediaUrl === 'function') {
+    return MeshBridge.mediaUrl(url);
+  }
+  return url;
 }
 
 function fileIcon(name) {
@@ -492,6 +499,10 @@ async function loadDir() {
     const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', url, '', '', ''));
     state.loading = false;
     if (!res || !res.ok) {
+      if (res && res.code === 401) {
+        promptWindowsPair(() => loadDir());
+        return;
+      }
       state.error = 'Windows Gateway requires pairing in Windows app or is unreachable.';
       render();
       return;
@@ -547,12 +558,17 @@ function parseHtmlListing(html, node) {
     const link = row.querySelector('a');
     if (!link) continue;
     const rawHref = link.getAttribute('href') || '';
-    const name = link.textContent.trim();
+    const decoded = decodeURIComponent(rawHref.replace(/^\/+/, '').replace(/^vault\//, '').replace(/\/+$/, ''));
+    let name = decoded.split('/').filter(Boolean).pop() || '';
+    if (!name) {
+      const clone = link.cloneNode(true);
+      clone.querySelectorAll('.badge, .sz, span').forEach(el => el.remove());
+      name = clone.textContent.trim();
+    }
     if (!name || name === '..' || name === '../') continue;
     const isDir = row.innerHTML.includes('>DIR<') || rawHref.endsWith('/');
     const szEl = row.querySelector('.sz');
     const size = szEl ? szEl.textContent.trim() : '';
-    const decoded = decodeURIComponent(rawHref.replace(/^\/+/, '').replace(/^vault\//, '').replace(/\/+$/, ''));
     const relPath = rawHref.startsWith('/') ? decoded : (state.path ? state.path + '/' + name : name);
     const fullUrl = new URL(rawHref, buildDirUrl(node, state.path)).href;
     out.push({ name, isDir, size, relPath, url: fullUrl });
@@ -619,12 +635,13 @@ async function openPreview(it) {
   modal.classList.add('open');
 
   const n = it.name.toLowerCase();
+  const streamUrl = mediaSrc(it.url);
   if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(n)) {
-    body.innerHTML = `<img src="${esc(it.url)}" alt="${esc(it.name)}">`;
+    body.innerHTML = `<img src="${esc(streamUrl)}" alt="${esc(it.name)}">`;
   } else if (/\.(mp4|mkv|webm|mov|m4v|avi)$/i.test(n)) {
-    body.innerHTML = `<video src="${esc(it.url)}" controls autoplay playsinline></video>`;
+    body.innerHTML = `<video src="${esc(streamUrl)}" controls autoplay playsinline preload="auto"></video>`;
   } else if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(n)) {
-    body.innerHTML = `<div class="info-card"><div style="font-size:42px;">🎵</div><h3>${esc(it.name)}</h3><p>${esc(it.size || 'Audio')}</p><audio src="${esc(it.url)}" controls autoplay></audio></div>`;
+    body.innerHTML = `<div class="info-card"><div style="font-size:42px;">🎵</div><h3>${esc(it.name)}</h3><p>${esc(it.size || 'Audio')}</p><audio src="${esc(streamUrl)}" controls autoplay></audio></div>`;
   } else if (/\.(txt|md|json|js|ts|py|html|css|xml|csv|log|yml|yaml|sh|ps1|java)$/i.test(n)) {
     const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', it.url, auth, '', ''));
     if (res && res.ok) {
@@ -751,6 +768,34 @@ function promptVaultLogin(onSuccess) {
     </div>
   `);
   window._vaultLoginCb = onSuccess;
+}
+
+function promptWindowsPair(onSuccess) {
+  showDialog(`
+    <div class="dialog-box">
+      <h3 style="margin:0;">Pair with Windows</h3>
+      <input id="dlgPairCode" placeholder="Code shown by Windows Gateway">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button onclick="closeDialog()">Cancel</button>
+        <button class="btn-primary" onclick="submitWindowsPair()">Pair device</button>
+      </div>
+    </div>
+  `);
+  window._winPairCb = onSuccess;
+}
+
+async function submitWindowsPair() {
+  const code = document.getElementById('dlgPairCode').value.trim();
+  if (!code) return;
+  closeDialog();
+  const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', 'http://100.101.38.17:8791/api/pair', '', JSON.stringify({ code }), 'application/json'));
+  if (res && res.ok) {
+    setStatus('Paired with Windows!');
+    if (window._winPairCb) window._winPairCb();
+  } else {
+    state.error = 'Pairing failed. Check code in AI Mesh Controller on Windows.';
+    render();
+  }
 }
 
 function submitVaultLogin() {

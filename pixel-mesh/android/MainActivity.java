@@ -31,14 +31,23 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -56,6 +65,8 @@ public final class MainActivity extends Activity {
     private String pendingUploadUrl;
     private String pendingUploadAuth;
     private String cachedDashboardHtml;
+    private ServerSocket proxySocket;
+    private int proxyPort = 0;
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private int dp(int value) {
@@ -78,6 +89,7 @@ public final class MainActivity extends Activity {
     private static boolean allowed(Uri uri) {
         if (uri == null) return false;
         if ("http".equals(uri.getScheme()) && "mesh.local".equals(uri.getHost())) return true;
+        if ("http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())) return true;
         if (!"http".equals(uri.getScheme()) || uri.getUserInfo() != null) return false;
         String host = uri.getHost();
         if (host == null) return false;
@@ -141,7 +153,8 @@ public final class MainActivity extends Activity {
             if (url != null && !url.startsWith(DASHBOARD_ORIGIN) && allowed(Uri.parse(url))) {
                 browser.reload();
             } else {
-                loadDashboard();
+                startMediaProxy();
+        loadDashboard();
             }
         });
 
@@ -245,6 +258,7 @@ public final class MainActivity extends Activity {
             enqueueDownload(url, filename, null);
         });
 
+        startMediaProxy();
         loadDashboard();
     }
 
@@ -355,8 +369,108 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { if (proxySocket != null) proxySocket.close(); } catch (Exception ignored) {}
         executor.shutdownNow();
         super.onDestroy();
+    }
+
+    private void startMediaProxy() {
+        executor.execute(() -> {
+            try {
+                proxySocket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
+                proxyPort = proxySocket.getLocalPort();
+                while (!proxySocket.isClosed()) {
+                    final Socket client = proxySocket.accept();
+                    executor.execute(() -> handleProxyClient(client));
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private static String guessMediaMime(String path) {
+        String p = path == null ? "" : path.toLowerCase(Locale.US);
+        int q = p.indexOf('?');
+        if (q >= 0) p = p.substring(0, q);
+        if (p.endsWith(".mp4") || p.endsWith(".m4v")) return "video/mp4";
+        if (p.endsWith(".webm")) return "video/webm";
+        if (p.endsWith(".mkv")) return "video/x-matroska";
+        if (p.endsWith(".mov")) return "video/quicktime";
+        if (p.endsWith(".avi")) return "video/x-msvideo";
+        if (p.endsWith(".mp3")) return "audio/mpeg";
+        if (p.endsWith(".m4a")) return "audio/mp4";
+        if (p.endsWith(".wav")) return "audio/wav";
+        if (p.endsWith(".ogg") || p.endsWith(".opus")) return "audio/ogg";
+        if (p.endsWith(".flac")) return "audio/flac";
+        if (p.endsWith(".aac")) return "audio/aac";
+        if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+        if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".webp")) return "image/webp";
+        if (p.endsWith(".gif")) return "image/gif";
+        if (p.endsWith(".bmp")) return "image/bmp";
+        if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".pdf")) return "application/pdf";
+        return "application/octet-stream";
+    }
+
+    private void handleProxyClient(Socket client) {
+        HttpURLConnection conn = null;
+        try (Socket s = client) {
+            BufferedReader reader = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
+            String reqLine = reader.readLine();
+            if (reqLine == null || !reqLine.startsWith("GET ")) return;
+            String rangeHeader = null;
+            String line;
+            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                if (line.toLowerCase(Locale.US).startsWith("range:")) {
+                    rangeHeader = line.substring(6).trim();
+                }
+            }
+            int sp = reqLine.indexOf(' ', 4);
+            String reqPath = sp > 4 ? reqLine.substring(4, sp) : "";
+            int uIdx = reqPath.indexOf("?u=");
+            if (uIdx < 0) return;
+            String targetUrl = URLDecoder.decode(reqPath.substring(uIdx + 3), "UTF-8");
+            Uri targetUri = Uri.parse(targetUrl);
+            if (!allowed(targetUri)) return;
+
+            conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(30000);
+            if (rangeHeader != null) conn.setRequestProperty("Range", rangeHeader);
+            if (MAC.equals(targetUri.getHost()) && targetUri.getPort() == 8005 && vaultAuth != null && !vaultAuth.isEmpty()) {
+                conn.setRequestProperty("Authorization", vaultAuth);
+            }
+            String cookie = CookieManager.getInstance().getCookie(targetUrl);
+            if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
+
+            int code = conn.getResponseCode();
+            String mime = guessMediaMime(targetUrl);
+            String contentRange = conn.getHeaderField("Content-Range");
+            long contentLength = conn.getContentLengthLong();
+
+            OutputStream out = s.getOutputStream();
+            StringBuilder hdr = new StringBuilder();
+            hdr.append("HTTP/1.1 ").append(code == 206 ? "206 Partial Content" : "200 OK").append("\r\n");
+            hdr.append("Content-Type: ").append(mime).append("\r\n");
+            hdr.append("Content-Disposition: inline\r\n");
+            hdr.append("Accept-Ranges: bytes\r\n");
+            if (contentRange != null) hdr.append("Content-Range: ").append(contentRange).append("\r\n");
+            if (contentLength >= 0) hdr.append("Content-Length: ").append(contentLength).append("\r\n");
+            hdr.append("Connection: close\r\n\r\n");
+            out.write(hdr.toString().getBytes(StandardCharsets.US_ASCII));
+
+            InputStream in = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+            if (in != null) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                in.close();
+            }
+            out.flush();
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     @Override
@@ -369,7 +483,8 @@ public final class MainActivity extends Activity {
         } else if (browser.canGoBack()) {
             browser.goBack();
         } else {
-            loadDashboard();
+            startMediaProxy();
+        loadDashboard();
         }
     }
 
@@ -409,6 +524,9 @@ public final class MainActivity extends Activity {
                     conn.setReadTimeout(12000);
                     conn.setRequestMethod(method != null && !method.isEmpty() ? method : "GET");
                     if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
+                    String reqCookie = CookieManager.getInstance().getCookie(urlStr);
+                    if (reqCookie != null && !reqCookie.isEmpty()) conn.setRequestProperty("Cookie", reqCookie);
+                    if (urlStr.contains(WINDOWS + ":8791")) conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
                     if (body != null && !body.isEmpty()) {
                         conn.setDoOutput(true);
                         if (contentType != null && !contentType.isEmpty()) {
@@ -418,6 +536,11 @@ public final class MainActivity extends Activity {
                         conn.getOutputStream().write(bytes);
                     }
                     int code = conn.getResponseCode();
+                    List<String> setCookies = conn.getHeaderFields().get("Set-Cookie");
+                    if (setCookies != null) {
+                        for (String c : setCookies) CookieManager.getInstance().setCookie(urlStr, c);
+                        CookieManager.getInstance().flush();
+                    }
                     InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
                     String respBody = "";
                     if (stream != null) {
@@ -490,6 +613,16 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void openExternal(String url) {
             runOnUiThread(() -> browser.loadUrl(url));
+        }
+
+        @JavascriptInterface
+        public String mediaUrl(String remoteUrl) {
+            if (proxyPort <= 0 || remoteUrl == null) return remoteUrl;
+            try {
+                return "http://127.0.0.1:" + proxyPort + "/stream?u=" + URLEncoder.encode(remoteUrl, "UTF-8");
+            } catch (Exception e) {
+                return remoteUrl;
+            }
         }
 
         @JavascriptInterface
