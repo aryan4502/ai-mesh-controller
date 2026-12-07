@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pixel Mesh</title>
+<style>
+  :root {
+    --bg: #0f1012;
+    --surface: #181a1e;
+    --surface2: #22252b;
+    --border: rgba(255,255,255,0.08);
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --accent: #3b82f6;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; height: 100%; overflow-x: hidden; }
+  button, input { font-family: inherit; color: inherit; }
+  .app { display: flex; flex-direction: column; min-height: 100vh; padding-bottom: 24px; }
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 14px; background: rgba(15,16,18,0.94);
+    backdrop-filter: blur(10px); border-bottom: 1px solid var(--border);
+  }
+  .topbar h1 { margin: 0; font-size: 16px; font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 8px 12px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .btn:active { opacity: 0.75; }
+  .btn-primary { background: var(--accent); border-color: transparent; color: #fff; }
+  .btn-danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.35); color: #fca5a5; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+
+  .section { padding: 14px; }
+  .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; }
+
+  .cards { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  @media (min-width: 600px) { .cards { grid-template-columns: 1fr 1fr; } }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px; display: flex; align-items: center; gap: 12px;
+    cursor: pointer; transition: background 0.15s;
+  }
+  .card:active { background: var(--surface2); }
+  .card-icon {
+    width: 42px; height: 42px; border-radius: 11px;
+    background: var(--surface2); display: flex; align-items: center; justify-content: center;
+    font-size: 20px; flex-shrink: 0;
+  }
+  .card-body { flex: 1; min-width: 0; }
+  .card-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card-sub { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #52525b; display: inline-block; flex-shrink: 0; }
+  .dot.online { background: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.65); }
+  .dot.checking { background: var(--amber); }
+
+  /* File Browser */
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .search-input {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 9px 12px; font-size: 14px; color: var(--text); outline: none;
+  }
+  .crumbs { display: flex; align-items: center; gap: 6px; padding: 8px 14px; overflow-x: auto; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); }
+  .crumb { color: var(--accent); font-weight: 600; white-space: nowrap; cursor: pointer; }
+
+  .file-list { display: flex; flex-direction: column; padding: 10px 14px; gap: 8px; }
+  .file-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 10px 14px; }
+  @media (min-width: 600px) { .file-grid { grid-template-columns: repeat(4, 1fr); } }
+
+  .f-item {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 11px 12px; display: flex; align-items: center; gap: 10px; cursor: pointer;
+    user-select: none; position: relative;
+  }
+  .f-item.selected { border-color: var(--accent); background: rgba(59,130,246,0.14); }
+  .file-grid .f-item { flex-direction: column; align-items: stretch; padding: 8px; gap: 6px; }
+  .f-thumb {
+    width: 38px; height: 38px; border-radius: 9px; background: var(--surface2);
+    display: flex; align-items: center; justify-content: center; font-size: 18px;
+    overflow: hidden; flex-shrink: 0;
+  }
+  .file-grid .f-thumb { width: 100%; height: 110px; font-size: 28px; }
+  .f-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .f-meta { flex: 1; min-width: 0; }
+  .f-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .f-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .f-check {
+    width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--muted);
+    display: none; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0;
+  }
+  .selecting .f-check { display: flex; }
+  .f-item.selected .f-check { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .sel-bar {
+    position: sticky; bottom: 0; z-index: 25; background: #1c2026;
+    border-top: 1px solid var(--border); padding: 10px 14px;
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sel-bar.show { display: flex; }
+
+  /* Modal */
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.88);
+    display: none; flex-direction: column;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-head {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+    background: #141518; border-bottom: 1px solid var(--border);
+  }
+  .modal-title { flex: 1; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal-body { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 14px; }
+  .modal-body img { max-width: 100%; max-height: 100%; border-radius: 8px; object-fit: contain; }
+  .modal-body video { width: 100%; max-height: 100%; border-radius: 10px; background: #000; }
+  .modal-body audio { width: 100%; max-width: 420px; }
+  .modal-body pre { width: 100%; height: 100%; margin: 0; padding: 14px; background: #141518; border-radius: 10px; border: 1px solid var(--border); overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; align-self: flex-start; }
+  .modal-foot { display: flex; gap: 8px; padding: 12px 14px; background: #141518; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .info-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: 100%; max-width: 380px; text-align: center; }
+  .info-card .big-ico { font-size: 46px; margin-bottom: 10px; }
+  .info-card h3 { margin: 0 0 6px; font-size: 16px; word-break: break-all; }
+  .info-card p { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+
+  .dialog-box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 10px; }
+  .dialog-box input { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; font-size: 14px; color: var(--text); }
+  .empty { text-align: center; padding: 40px 16px; color: var(--muted); font-size: 14px; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #27272a; color: #fff; padding: 10px 16px; border-radius: 99px;
+    font-size: 13px; font-weight: 600; z-index: 90; display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+
+<!-- Preview Modal -->
+<div class="modal-bg" id="previewModal">
+  <div class="modal-head">
+    <button class="btn btn-sm" onclick="closePreview()">Close</button>
+    <div class="modal-title" id="previewTitle">Preview</div>
+  </div>
+  <div class="modal-body" id="previewBody"></div>
+  <div class="modal-foot" id="previewFoot"></div>
+</div>
+
+<!-- Auth / Prompt Modal -->
+<div class="modal-bg" id="dialogModal">
+  <div class="modal-body" id="dialogBody"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const NODES = {
+  samsung: { id: 'samsung', name: 'Samsung Storage', sub: '100.94.14.87:8005', base: 'http://100.94.14.87:8005/', kind: 'files', icon: '📱' },
+  macCloud: { id: 'macCloud', name: 'MacBook Cloud', sub: '100.126.122.104:8005/vault', base: 'http://100.126.122.104:8005/vault/', kind: 'files', icon: '☁️', auth: true },
+  macAi: { id: 'macAi', name: 'MacBook AI', sub: '100.126.122.104:8080', url: 'http://100.126.122.104:8080/', kind: 'web', icon: '🤖' },
+  winGw: { id: 'winGw', name: 'MSI / Windows Gateway', sub: '100.101.38.17:8791 (Optional)', url: 'http://100.101.38.17:8791/', kind: 'web', icon: '🖥️' }
+};
+
+let state = {
+  view: 'home', // 'home' | 'files'
+  nodeId: null,
+  path: '',
+  items: [],
+  loading: false,
+  error: '',
+  grid: false,
+  selecting: false,
+  selected: new Set(),
+  search: '',
+  status: {},
+  customAis: JSON.parse(localStorage.getItem('pm_custom_ais') || '[]'),
+  vaultAuth: localStorage.getItem('pm_vault_auth') || ''
+};
+
+if (state.vaultAuth && window.MeshBridge) {
+  try { MeshBridge.setVaultAuth(state.vaultAuth); } catch (_) {}
+}
+
+const callbacks = {};
+let cbSeq = 1;
+window.__meshCb = function(id, payload) {
+  const fn = callbacks[id];
+  if (fn) { delete callbacks[id]; fn(payload); }
+};
+function bridgeCall(fn) {
+  return new Promise((resolve) => {
+    const id = 'cb_' + (cbSeq++);
+    callbacks[id] = resolve;
+    fn(id);
+  });
+}
+
+window.__onProbe = function(map) {
+  state.status = map || {};
+  if (state.view === 'home') render();
+};
+
+function probeAll() {
+  if (window.MeshBridge) {
+    try { MeshBridge.probeNodes(); } catch (_) {}
+  }
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
+}
+
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function dotHtml(key) {
+  const st = state.status[key];
+  const cls = st === true ? 'online' : (st === false ? '' : 'checking');
+  return `<span class="dot ${cls}" title="${st === true ? 'Connected' : 'Offline'}"></span>`;
+}
+
+function render() {
+  const app = document.getElementById('app');
+  if (state.view === 'home') {
+    const customCards = state.customAis.map((ai, idx) => `
+      <div class="card" onclick="openWeb('${esc(ai.url)}')">
+        <div class="card-icon">✨</div>
+        <div class="card-body">
+          <div class="card-title">${esc(ai.name)} <span class="dot online"></span></div>
+          <div class="card-sub">${esc(ai.url)}</div>
+        </div>
+        <button class="btn btn-sm btn-danger" onclick="event.stopPropagation();removeCustomAi(${idx})">×</button>
+      </div>
+    `).join('');
+
+    app.innerHTML = `
+      <div class="topbar">
+        <h1>Pixel Mesh</h1>
+        <button class="btn btn-sm" onclick="probeAll();toast('Refreshing status...')">Refresh</button>
+        <button class="btn btn-sm" onclick="openDownloads()">Downloads</button>
+      </div>
+      <div class="section">
+        <div class="section-title"><span>Storage &amp; Cloud</span></div>
+        <div class="cards">
+          <div class="card" onclick="openFiles('samsung')">
+            <div class="card-icon">${NODES.samsung.icon}</div>
+            <div class="card-body">
+              <div class="card-title">${NODES.samsung.name} ${dotHtml('samsung')}</div>
+              <div class="card-sub">${NODES.samsung.sub}</div>
+            </div>
+          </div>
+          <div class="card" onclick="openFiles('macCloud')">
+            <div class="card-icon">${NODES.macCloud.icon}</div>
+            <div class="card-body">
+              <div class="card-title">${NODES.macCloud.name} ${dotHtml('macCloud')}</div>
+              <div class="card-sub">${NODES.macCloud.sub}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-title">
+          <span>AI &amp; Gateways</span>
+          <button class="btn btn-sm" onclick="addCustomAi()">+ Add AI</button>
+        </div>
+        <div class="cards">
+          <div class="card" onclick="openWeb('${NODES.macAi.url}')">
+            <div class="card-icon">${NODES.macAi.icon}</div>
+            <div class="card-body">
+              <div class="card-title">${NODES.macAi.name} ${dotHtml('macAi')}</div>
+              <div class="card-sub">${NODES.macAi.sub}</div>
+            </div>
+          </div>
+          <div class="card" onclick="openWeb('${NODES.winGw.url}')">
+            <div class="card-icon">${NODES.winGw.icon}</div>
+            <div class="card-body">
+              <div class="card-title">${NODES.winGw.name} ${dotHtml('winGw')}</div>
+              <div class="card-sub">${NODES.winGw.sub}</div>
+            </div>
+          </div>
+          ${customCards}
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Files view
+  const node = NODES[state.nodeId];
+  const filtered = state.items.filter(it => !state.search || it.name.toLowerCase().includes(state.search.toLowerCase()));
+  const parts = state.path.split('/').filter(Boolean);
+  let crumbsHtml = `<span class="crumb" onclick="goPath('')">Root</span>`;
+  let acc = '';
+  parts.forEach(p => {
+    acc += (acc ? '/' : '') + p;
+    const target = acc;
+    crumbsHtml += `<span>/</span><span class="crumb" onclick="goPath('${esc(target)}')">${esc(p)}</span>`;
+  });
+
+  const listHtml = state.loading
+    ? `<div class="empty">Loading files...</div>`
+    : state.error
+      ? `<div class="empty">${esc(state.error)}<br><br><button class="btn" onclick="loadDir()">Retry</button></div>`
+      : filtered.length === 0
+        ? `<div class="empty">Folder is empty</div>`
+        : `<div class="${state.grid ? 'file-grid' : 'file-list'} ${state.selecting ? 'selecting' : ''}">
+            ${filtered.map(it => {
+              const sel = state.selected.has(it.relPath);
+              const isImg = !it.isDir && /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(it.name);
+              const thumb = it.isDir ? '📁' : (isImg ? `<img src="${esc(it.url)}" loading="lazy" alt="">` : fileIcon(it.name));
+              return `
+                <div class="f-item ${sel ? 'selected' : ''}"
+                     onclick="onItemClick('${esc(it.relPath)}')"
+                     oncontextmenu="event.preventDefault();toggleSelect('${esc(it.relPath)}')">
+                  <div class="f-thumb">${thumb}</div>
+                  <div class="f-meta">
+                    <div class="f-name">${esc(it.name)}</div>
+                    <div class="f-sub">${it.isDir ? 'Folder' : esc(it.size || 'File')}</div>
+                  </div>
+                  <div class="f-check">${sel ? '✓' : ''}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>`;
+
+  app.innerHTML = `
+    <div class="topbar">
+      <button class="btn btn-sm" onclick="goHome()">Back</button>
+      <h1>${esc(node.name)} ${dotHtml(node.id)}</h1>
+      <button class="btn btn-sm" onclick="toggleGrid()">${state.grid ? 'List' : 'Grid'}</button>
+    </div>
+    <div class="toolbar">
+      <input class="search-input" placeholder="Search files..." value="${esc(state.search)}" oninput="state.search=this.value;render()">
+      <button class="btn btn-sm" onclick="selectAll()">${state.selecting && state.selected.size === filtered.length && filtered.length > 0 ? 'Unselect All' : 'Select All'}</button>
+      <button class="btn btn-sm" onclick="createFolder()">+ Folder</button>
+      <button class="btn btn-sm btn-primary" onclick="uploadFile()">Upload</button>
+      <button class="btn btn-sm" onclick="loadDir()">Refresh</button>
+    </div>
+    <div class="crumbs">${crumbsHtml}</div>
+    ${listHtml}
+    <div class="sel-bar ${state.selecting && state.selected.size > 0 ? 'show' : ''}">
+      <span style="font-size:13px;font-weight:700;">${state.selected.size} selected</span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-sm btn-primary" onclick="downloadSelected()">Download</button>
+        <button class="btn btn-sm btn-danger" onclick="trashSelected()">Trash</button>
+        <button class="btn btn-sm" onclick="clearSelection()">Cancel</button>
+      </div>
+    </div>
+  `;
+}
+
+function fileIcon(name) {
+  if (/\.(mp4|mkv|webm|mov|m4v|avi)$/i.test(name)) return '🎬';
+  if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(name)) return '🎵';
+  if (/\.pdf$/i.test(name)) return '📕';
+  if (/\.(txt|md|json|js|ts|py|html|css|xml|csv|log|yml|yaml|sh|ps1|java)$/i.test(name)) return '📄';
+  if (/\.(apk|zip|rar|7z|tar|gz)$/i.test(name)) return '📦';
+  return '📎';
+}
+
+function openDownloads() {
+  if (window.MeshBridge) MeshBridge.openDownloads();
+}
+
+function openWeb(url) {
+  if (window.MeshBridge) MeshBridge.openExternal(url);
+  else window.location.href = url;
+}
+
+function goHome() {
+  state.view = 'home';
+  state.selecting = false;
+  state.selected.clear();
+  render();
+  probeAll();
+}
+
+function openFiles(nodeId) {
+  state.view = 'files';
+  state.nodeId = nodeId;
+  state.path = '';
+  state.search = '';
+  state.selecting = false;
+  state.selected.clear();
+  loadDir();
+}
+
+function goPath(p) {
+  state.path = p;
+  state.selecting = false;
+  state.selected.clear();
+  loadDir();
+}
+
+function toggleGrid() {
+  state.grid = !state.grid;
+  render();
+}
+
+function buildDirUrl(node, relPath) {
+  const clean = relPath ? relPath.split('/').map(encodeURIComponent).join('/') + '/' : '';
+  return node.base + clean;
+}
+
+async function loadDir() {
+  const node = NODES[state.nodeId];
+  state.loading = true;
+  state.error = '';
+  render();
+
+  const url = buildDirUrl(node, state.path);
+  const auth = node.auth ? state.vaultAuth : '';
+  const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', url, auth, '', ''));
+  state.loading = false;
+
+  if (!res || !res.ok) {
+    if (res && res.code === 401 && node.auth) {
+      promptVaultLogin(() => loadDir());
+      return;
+    }
+    state.error = (res && res.error) ? res.error : ('HTTP ' + (res ? res.code : 'Error') + ' — check Tailscale connection');
+    render();
+    return;
+  }
+
+  state.items = parseHtmlListing(res.body || '', node);
+  state.status[node.id] = true;
+  render();
+}
+
+function parseHtmlListing(html, node) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const rows = Array.from(doc.querySelectorAll('.item'));
+  const out = [];
+  for (const row of rows) {
+    const link = row.querySelector('a');
+    if (!link) continue;
+    const rawHref = link.getAttribute('href') || '';
+    const name = link.textContent.trim();
+    if (!name || name === '..' || name === '../') continue;
+    const isDir = row.innerHTML.includes('>DIR<') || rawHref.endsWith('/');
+    const szEl = row.querySelector('.sz');
+    const size = szEl ? szEl.textContent.trim() : '';
+    const decoded = decodeURIComponent(rawHref.replace(/^\/+/, '').replace(/^vault\//, '').replace(/\/+$/, ''));
+    const relPath = rawHref.startsWith('/') ? decoded : (state.path ? state.path + '/' + name : name);
+    const fullUrl = new URL(rawHref, buildDirUrl(node, state.path)).href;
+    out.push({ name, isDir, size, relPath, url: fullUrl });
+  }
+  out.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : (a.isDir ? -1 : 1)));
+  return out;
+}
+
+function onItemClick(relPath) {
+  const it = state.items.find(x => x.relPath === relPath);
+  if (!it) return;
+  if (state.selecting) {
+    toggleSelect(relPath);
+    return;
+  }
+  if (it.isDir) {
+    goPath(it.relPath);
+    return;
+  }
+  openPreview(it);
+}
+
+function toggleSelect(relPath) {
+  state.selecting = true;
+  if (state.selected.has(relPath)) state.selected.delete(relPath);
+  else state.selected.add(relPath);
+  if (state.selected.size === 0) state.selecting = false;
+  render();
+}
+
+function selectAll() {
+  const filtered = state.items.filter(it => !state.search || it.name.toLowerCase().includes(state.search.toLowerCase()));
+  if (state.selecting && state.selected.size === filtered.length && filtered.length > 0) {
+    clearSelection();
+    return;
+  }
+  state.selecting = true;
+  state.selected = new Set(filtered.map(x => x.relPath));
+  render();
+}
+
+function clearSelection() {
+  state.selecting = false;
+  state.selected.clear();
+  render();
+}
+
+async function openPreview(it) {
+  const modal = document.getElementById('previewModal');
+  const title = document.getElementById('previewTitle');
+  const body = document.getElementById('previewBody');
+  const foot = document.getElementById('previewFoot');
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+
+  title.textContent = it.name;
+  body.innerHTML = `<div class="empty">Loading preview...</div>`;
+  foot.innerHTML = `
+    <button class="btn btn-primary" onclick="downloadOne('${esc(it.url)}','${esc(it.name)}')">Download</button>
+    <button class="btn btn-danger" onclick="trashOne('${esc(it.relPath)}')">Trash</button>
+    <button class="btn" onclick="openDownloads()">Open Downloads</button>
+  `;
+  modal.classList.add('open');
+
+  const n = it.name.toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(n)) {
+    body.innerHTML = `<img src="${esc(it.url)}" alt="${esc(it.name)}">`;
+  } else if (/\.(mp4|mkv|webm|mov|m4v|avi)$/i.test(n)) {
+    body.innerHTML = `<video src="${esc(it.url)}" controls autoplay playsinline></video>`;
+  } else if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(n)) {
+    body.innerHTML = `<div class="info-card"><div class="big-ico">🎵</div><h3>${esc(it.name)}</h3><p>${esc(it.size || 'Audio')}</p><audio src="${esc(it.url)}" controls autoplay></audio></div>`;
+  } else if (/\.(txt|md|json|js|ts|py|html|css|xml|csv|log|yml|yaml|sh|ps1|java)$/i.test(n)) {
+    const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', it.url, auth, '', ''));
+    if (res && res.ok) {
+      body.innerHTML = `<pre>${esc((res.body || '').slice(0, 120000))}</pre>`;
+    } else {
+      body.innerHTML = `<div class="info-card"><div class="big-ico">📄</div><h3>${esc(it.name)}</h3><p>Could not load text preview.</p></div>`;
+    }
+  } else {
+    body.innerHTML = `
+      <div class="info-card">
+        <div class="big-ico">${fileIcon(it.name)}</div>
+        <h3>${esc(it.name)}</h3>
+        <p>${esc(it.size || 'File')} · Tap Download below to save this file to your phone.</p>
+      </div>
+    `;
+  }
+}
+
+function closePreview() {
+  const modal = document.getElementById('previewModal');
+  modal.classList.remove('open');
+  document.getElementById('previewBody').innerHTML = '';
+}
+
+function downloadOne(url, name) {
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+  MeshBridge.downloadFile(url, name, auth);
+  toast('Downloading ' + name);
+}
+
+function downloadSelected() {
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+  let count = 0;
+  for (const rel of state.selected) {
+    const it = state.items.find(x => x.relPath === rel && !x.isDir);
+    if (it) {
+      MeshBridge.downloadFile(it.url, it.name, auth);
+      count++;
+    }
+  }
+  toast(count ? `Downloading ${count} file(s)` : 'Select files (not folders) to download');
+  clearSelection();
+}
+
+async function trashOne(relPath) {
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+  const url = node.base + 'to_trash';
+  const body = 'p=' + encodeURIComponent(relPath);
+  const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', url, auth, body, 'application/x-www-form-urlencoded'));
+  if (res && res.ok) {
+    closePreview();
+    toast('Moved to Trash');
+    loadDir();
+  } else {
+    toast('Trash failed');
+  }
+}
+
+async function trashSelected() {
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+  const url = node.base + 'to_trash';
+  for (const rel of state.selected) {
+    await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', url, auth, 'p=' + encodeURIComponent(rel), 'application/x-www-form-urlencoded'));
+  }
+  clearSelection();
+  toast('Moved selected to Trash');
+  loadDir();
+}
+
+function showDialog(html) {
+  document.getElementById('dialogBody').innerHTML = html;
+  document.getElementById('dialogModal').classList.add('open');
+}
+function closeDialog() {
+  document.getElementById('dialogModal').classList.remove('open');
+}
+
+function createFolder() {
+  showDialog(`
+    <div class="dialog-box">
+      <h3 style="margin:0;">New Folder</h3>
+      <input id="dlgFolder" placeholder="Folder name">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn btn-sm" onclick="closeDialog()">Cancel</button>
+        <button class="btn btn-sm btn-primary" onclick="submitFolder()">Create</button>
+      </div>
+    </div>
+  `);
+}
+
+async function submitFolder() {
+  const name = document.getElementById('dlgFolder').value.trim();
+  if (!name) return;
+  closeDialog();
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+  const url = node.base + 'mkdir?d=' + encodeURIComponent(state.path);
+  const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', url, auth, 'name=' + encodeURIComponent(name), 'application/x-www-form-urlencoded'));
+  if (res && res.ok) { toast('Folder created'); loadDir(); }
+  else toast('Could not create folder');
+}
+
+async function uploadFile() {
+  const node = NODES[state.nodeId];
+  const auth = node.auth ? state.vaultAuth : '';
+  const url = node.base + 'up?d=' + encodeURIComponent(state.path);
+  toast('Pick a file to upload');
+  const res = await bridgeCall(id => MeshBridge.pickAndUpload(id, url, auth));
+  if (res && res.ok) { toast('Uploaded!'); loadDir(); }
+  else if (res && res.error !== 'cancelled') toast('Upload failed');
+}
+
+function promptVaultLogin(onSuccess) {
+  showDialog(`
+    <div class="dialog-box">
+      <h3 style="margin:0;">MacBook Cloud Login</h3>
+      <input id="dlgUser" placeholder="Username">
+      <input id="dlgPass" type="password" placeholder="Password">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn btn-sm" onclick="closeDialog()">Cancel</button>
+        <button class="btn btn-sm btn-primary" onclick="submitVaultLogin()">Sign in</button>
+      </div>
+    </div>
+  `);
+  window._vaultLoginCb = onSuccess;
+}
+
+function submitVaultLogin() {
+  const u = document.getElementById('dlgUser').value;
+  const p = document.getElementById('dlgPass').value;
+  const tok = 'Basic ' + btoa(unescape(encodeURIComponent(u + ':' + p)));
+  state.vaultAuth = tok;
+  localStorage.setItem('pm_vault_auth', tok);
+  if (window.MeshBridge) MeshBridge.setVaultAuth(tok);
+  closeDialog();
+  if (window._vaultLoginCb) window._vaultLoginCb();
+}
+
+function addCustomAi() {
+  showDialog(`
+    <div class="dialog-box">
+      <h3 style="margin:0;">Add AI Endpoint</h3>
+      <input id="dlgAiName" placeholder="Name (e.g. MacBook Coder)">
+      <input id="dlgAiUrl" placeholder="http://100.126.122.104:8081/">
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn btn-sm" onclick="closeDialog()">Cancel</button>
+        <button class="btn btn-sm btn-primary" onclick="saveCustomAi()">Add</button>
+      </div>
+    </div>
+  `);
+}
+
+function saveCustomAi() {
+  const name = document.getElementById('dlgAiName').value.trim();
+  const url = document.getElementById('dlgAiUrl').value.trim();
+  if (!name || !url) return;
+  state.customAis.push({ name, url });
+  localStorage.setItem('pm_custom_ais', JSON.stringify(state.customAis));
+  closeDialog();
+  render();
+}
+
+function removeCustomAi(idx) {
+  state.customAis.splice(idx, 1);
+  localStorage.setItem('pm_custom_ais', JSON.stringify(state.customAis));
+  render();
+}
+
+window.meshBack = function() {
+  if (document.getElementById('previewModal').classList.contains('open')) {
+    closePreview();
+    return true;
+  }
+  if (document.getElementById('dialogModal').classList.contains('open')) {
+    closeDialog();
+    return true;
+  }
+  if (state.view === 'files') {
+    if (state.path) {
+      const parts = state.path.split('/').filter(Boolean);
+      parts.pop();
+      goPath(parts.join('/'));
+      return true;
+    }
+    goHome();
+    return true;
+  }
+  return false;
+};
+
+render();
+probeAll();
+setInterval(probeAll, 12000);
+</script>
+</body>
+</html>

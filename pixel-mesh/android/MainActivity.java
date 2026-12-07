@@ -1,109 +1,120 @@
-package com.aryan.pixelmesh;
+package com.mesh.pixel;
 
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
-import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.HttpAuthHandler;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String HOME = "http://100.101.38.17:8791/";
-    private static final String VAULT = HOME + "?view=mac";
+    private static final String DASHBOARD_ORIGIN = "https://mesh.local/";
     private static final String MAC = "100.126.122.104";
+    private static final String SAMSUNG = "100.94.14.87";
+    private static final String WINDOWS = "100.101.38.17";
+
     private WebView browser;
-    private LinearLayout connectionPanel;
-    private TextView connectionTitle;
-    private TextView connectionNote;
     private TextView title;
-    private Button switchAi;
     private ValueCallback<Uri[]> pendingFiles;
     private String vaultAuth;
-    private Uri currentPage;
-    private final Handler reconnectHandler = new Handler(Looper.getMainLooper());
-    private boolean pageFailed;
-    private boolean pageLoading;
-    private final Runnable readyCheck = new Runnable() {
-        @Override public void run() {
-            if (browser != null && connectionPanel.getVisibility() == android.view.View.VISIBLE && !pageFailed) {
-                String url = browser.getUrl();
-                if (url != null && (HOME.equals(url) || url.startsWith(HOME + "?"))) {
-                    browser.evaluateJavascript("Boolean(document.getElementById('pair') && (!document.getElementById('pair').hidden || !document.getElementById('workspace').hidden))", result -> {
-                        if ("true".equals(result) && !pageFailed) connectionPanel.setVisibility(android.view.View.GONE);
-                    });
-                }
-            }
-            reconnectHandler.postDelayed(this, 450);
-        }
-    };
-    private final Runnable reconnectTask = new Runnable() {
-        @Override public void run() {
-            if (connectionPanel != null && connectionPanel.getVisibility() == android.view.View.VISIBLE && browser != null && !pageLoading) {
-                browser.loadUrl(HOME);
-            }
-            reconnectHandler.postDelayed(this, 10000);
-        }
-    };
+    private String pendingUploadCb;
+    private String pendingUploadUrl;
+    private String pendingUploadAuth;
+    private String cachedDashboardHtml;
+    private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void styleToolbarButton(Button button) {
-        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
-        shape.setColor(Color.rgb(38, 40, 41));
-        shape.setCornerRadius(dp(9));
-        shape.setStroke(dp(1), Color.rgb(56, 58, 59));
-        button.setBackground(new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x38FFFFFF), shape, null));
-        button.setPadding(dp(10), 0, dp(10), 0);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setAllCaps(false);
-        button.setTextSize(13);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.rgb(38, 41, 46));
+        background.setCornerRadius(dp(12));
+        background.setStroke(dp(1), Color.rgb(66, 70, 77));
+        button.setBackground(background);
         button.setTextColor(Color.WHITE);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setPadding(dp(14), 0, dp(14), 0);
+        button.setMinimumHeight(dp(40));
     }
 
     private static boolean allowed(Uri uri) {
-        if (uri == null || !"http".equals(uri.getScheme()) || uri.getUserInfo() != null) return false;
+        if (uri == null) return false;
+        if ("https".equals(uri.getScheme()) && "mesh.local".equals(uri.getHost())) return true;
+        if (!"http".equals(uri.getScheme()) || uri.getUserInfo() != null) return false;
         String host = uri.getHost();
-        int port = uri.getPort();
-        return ("100.101.38.17".equals(host) && port == 8791)
-            || (MAC.equals(host) && (port == 8080 || port == 8005))
-            || ("100.94.14.87".equals(host) && port == 8005);
+        if (host == null) return false;
+        return host.startsWith("100.") || WINDOWS.equals(host) || MAC.equals(host) || SAMSUNG.equals(host);
     }
 
-    @Override public void onCreate(Bundle state) {
+    private String readDashboardHtml() {
+        if (cachedDashboardHtml != null) return cachedDashboardHtml;
+        int resId = getResources().getIdentifier("dashboard", "raw", getPackageName());
+        if (resId == 0) return "<html><body style='background:#111;color:#fff;font-family:sans-serif;padding:24px'><h2>Pixel Mesh</h2><p>Dashboard resource missing.</p></body></html>";
+        try (InputStream in = getResources().openRawResource(resId);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            cachedDashboardHtml = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            return cachedDashboardHtml;
+        } catch (Exception e) {
+            return "<html><body style='background:#111;color:#fff;font-family:sans-serif;padding:24px'><h2>Pixel Mesh</h2><p>Failed to load dashboard.</p></body></html>";
+        }
+    }
+
+    private void loadDashboard() {
+        title.setText("Pixel Mesh");
+        browser.loadDataWithBaseURL(DASHBOARD_ORIGIN, readDashboardHtml(), "text/html", "UTF-8", null);
+    }
+
+    @Override
+    public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.rgb(17, 18, 19));
         getWindow().setNavigationBarColor(Color.rgb(17, 18, 19));
+
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setBackgroundColor(Color.rgb(17, 18, 19));
+
         FrameLayout bar = new FrameLayout(this);
         title = new TextView(this);
         title.setTextColor(Color.WHITE);
@@ -111,81 +122,42 @@ public final class MainActivity extends Activity {
         title.setGravity(android.view.Gravity.CENTER);
         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         title.setText("Pixel Mesh");
+
         Button home = new Button(this);
-        home.setText("Devices");
+        home.setText("Home");
         home.setOnClickListener(view -> {
-            String[] devices = {"Mesh dashboard", "Samsung Storage", "MacBook Cloud", "MSI AI", "MacBook AI"};
-            String[] urls = {HOME, HOME + "?view=samsung", VAULT, HOME + "?view=msi-ai", HOME + "?view=mac-ai"};
-            new AlertDialog.Builder(this).setTitle("Devices").setItems(devices,
-                (dialog, selection) -> {
-                    currentPage = Uri.parse(urls[selection]);
-                    browser.loadUrl(urls[selection]);
-                }).show();
+            String[] devices = {"Mesh Dashboard", "MacBook AI (8080)", "Windows Gateway (8791)"};
+            new AlertDialog.Builder(this).setTitle("Pixel Mesh").setItems(devices, (dialog, selection) -> {
+                if (selection == 0) loadDashboard();
+                else if (selection == 1) browser.loadUrl("http://" + MAC + ":8080/");
+                else if (selection == 2) browser.loadUrl("http://" + WINDOWS + ":8791/");
+            }).show();
         });
+
         Button reload = new Button(this);
         reload.setText("Reload");
         reload.setOnClickListener(view -> {
-            if (allowed(Uri.parse(browser.getUrl() == null ? "" : browser.getUrl()))) browser.reload();
-            else browser.loadUrl(HOME);
+            String url = browser.getUrl();
+            if (url != null && !url.startsWith(DASHBOARD_ORIGIN) && allowed(Uri.parse(url))) {
+                browser.reload();
+            } else {
+                loadDashboard();
+            }
         });
-        switchAi = new Button(this);
-        switchAi.setText("Switch AI");
-        switchAi.setVisibility(android.view.View.GONE);
-        switchAi.setOnClickListener(view -> {
-            Uri current = Uri.parse(browser.getUrl() == null ? "" : browser.getUrl());
-            boolean mac = isMacChat(current);
-            String[] devices = {"MSI Workstation · Qwen3.5", "MacBook Air · Llama Chat"};
-            new AlertDialog.Builder(this).setTitle("Chat server")
-                .setSingleChoiceItems(devices, mac ? 1 : 0, (dialog, selection) -> {
-                    dialog.dismiss();
-                    if (selection == (mac ? 1 : 0)) return;
-                    if (selection == 1) {
-                        new AlertDialog.Builder(this).setTitle("Switch to MacBook Air")
-                            .setMessage("MacBook Cloud pauses while MacBook AI is running.")
-                            .setPositiveButton("Switch", (confirm, which) -> browser.loadUrl(HOME + "?view=mac-ai"))
-                            .setNegativeButton("Cancel", null).show();
-                    } else browser.loadUrl(HOME + "?view=msi-ai");
-                }).show();
-        });
+
         bar.addView(title, new FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER));
-        for (Button button : new Button[] {home, reload, switchAi}) {
+        for (Button button : new Button[] {home, reload}) {
             styleToolbarButton(button);
-            FrameLayout.LayoutParams actions = new FrameLayout.LayoutParams(-2, dp(44),
+            FrameLayout.LayoutParams actions = new FrameLayout.LayoutParams(-2, dp(40),
                 android.view.Gravity.CENTER_VERTICAL | (button == home ? android.view.Gravity.LEFT : android.view.Gravity.RIGHT));
             actions.setMargins(dp(10), 0, dp(10), 0);
             bar.addView(button, actions);
         }
-        layout.addView(bar, new LinearLayout.LayoutParams(-1, dp(57)));
-        FrameLayout content = new FrameLayout(this);
-        layout.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        layout.addView(bar, new LinearLayout.LayoutParams(-1, dp(54)));
+
         browser = new WebView(this);
-        browser.setBackgroundColor(Color.rgb(16, 16, 16));
-        content.addView(browser, new FrameLayout.LayoutParams(-1, -1));
-        connectionPanel = new LinearLayout(this);
-        connectionPanel.setOrientation(LinearLayout.VERTICAL);
-        connectionPanel.setGravity(android.view.Gravity.CENTER);
-        connectionPanel.setPadding(dp(28), dp(24), dp(28), dp(24));
-        connectionPanel.setBackgroundColor(Color.rgb(17, 18, 19));
-        connectionTitle = new TextView(this);
-        connectionTitle.setText("Connecting to your mesh");
-        connectionTitle.setTextColor(Color.WHITE);
-        connectionTitle.setTextSize(22);
-        connectionTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        connectionTitle.setGravity(android.view.Gravity.CENTER);
-        connectionPanel.addView(connectionTitle);
-        connectionNote = new TextView(this);
-        connectionNote.setText("Keep Tailscale connected. If Windows is offline, start Pixel Gateway. This screen reconnects automatically.");
-        connectionNote.setTextColor(0xFFBFC0BC);
-        connectionNote.setGravity(android.view.Gravity.CENTER);
-        connectionNote.setPadding(0, dp(10), 0, dp(14));
-        connectionPanel.addView(connectionNote);
-        Button reconnect = new Button(this);
-        reconnect.setText("Reconnect");
-        styleToolbarButton(reconnect);
-        reconnect.setOnClickListener(view -> browser.loadUrl(HOME));
-        connectionPanel.addView(reconnect);
-        connectionPanel.setVisibility(android.view.View.VISIBLE);
-        content.addView(connectionPanel, new FrameLayout.LayoutParams(-1, -1));
+        browser.setBackgroundColor(Color.rgb(15, 16, 18));
+        layout.addView(browser, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(layout);
 
         WebSettings settings = browser.getSettings();
@@ -194,69 +166,43 @@ public final class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        CookieManager.getInstance().setAcceptCookie(true);
+        browser.addJavascriptInterface(new MeshBridge(), "MeshBridge");
+
         browser.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                if (request.isForMainFrame() && allowed(request.getUrl())) currentPage = request.getUrl();
-                return !allowed(request.getUrl());
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                if (allowed(uri)) return false;
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                return true;
             }
-            @Override public void onPageStarted(WebView view, String url, Bitmap icon) {
-                currentPage = Uri.parse(url);
-                pageFailed = false;
-                pageLoading = true;
-                connectionTitle.setText("Connecting to your mesh");
-                connectionNote.setText("Checking the Windows gateway over Tailscale…");
-            }
-            @Override public void onPageFinished(WebView view, String url) {
-                pageLoading = false;
-                Uri uri = Uri.parse(url);
-                boolean chat = isMacChat(uri)
-                    || (uri.getPath() != null && uri.getPath().startsWith("/llama/"));
-                switchAi.setVisibility(chat ? android.view.View.VISIBLE : android.view.View.GONE);
-                reload.setVisibility(chat ? android.view.View.GONE : android.view.View.VISIBLE);
-                CookieManager.getInstance().flush();
-                if (pageFailed) return;
-                if (HOME.equals(url) || url.startsWith(HOME + "?")) {
-                    view.evaluateJavascript("Boolean(document.getElementById('pair') && (!document.getElementById('pair').hidden || !document.getElementById('workspace').hidden))", result -> {
-                        if ("true".equals(result) && !pageFailed) connectionPanel.setVisibility(android.view.View.GONE);
-                    });
-                } else connectionPanel.setVisibility(android.view.View.GONE);
-            }
-            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!request.isForMainFrame()) return;
-                pageFailed = true;
-                pageLoading = false;
-                Uri failed = request.getUrl();
-                if (MAC.equals(failed.getHost()) && failed.getPort() == 8080) {
-                    view.post(() -> browser.loadUrl(HOME + "?view=mac-ai&relay=1"));
-                    return;
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (url == null || url.startsWith(DASHBOARD_ORIGIN)) {
+                    title.setText("Pixel Mesh");
+                } else {
+                    Uri uri = Uri.parse(url);
+                    if (MAC.equals(uri.getHost()) && uri.getPort() == 8080) title.setText("MacBook AI");
+                    else if (WINDOWS.equals(uri.getHost())) title.setText("Windows Gateway");
+                    else title.setText("Pixel Mesh");
                 }
-                boolean gateway = "100.101.38.17".equals(failed.getHost());
-                if (gateway) {
-                    connectionTitle.setText("Cannot reach Windows");
-                    connectionNote.setText("Tailscale is connected, but the Windows gateway may be blocked. Open AI Mesh Controller on the PC and install its Pixel firewall rule for port 8791. Retrying automatically.");
-                    connectionPanel.setVisibility(android.view.View.VISIBLE);
-                    return;
+            }
+
+            @Override
+            public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+                if (vaultAuth != null && vaultAuth.startsWith("Basic ")) {
+                    try {
+                        String decoded = new String(Base64.decode(vaultAuth.substring(6), Base64.DEFAULT), StandardCharsets.UTF_8);
+                        int colon = decoded.indexOf(':');
+                        if (colon >= 0) {
+                            handler.proceed(decoded.substring(0, colon), decoded.substring(colon + 1));
+                            return;
+                        }
+                    } catch (Exception ignored) {}
                 }
-                boolean vault = MAC.equals(failed.getHost()) && failed.getPort() == 8005;
-                new AlertDialog.Builder(MainActivity.this).setTitle("Device unavailable")
-                    .setMessage(gateway ? "This page needs the Pixel Gateway on Windows. Check Tailscale and start the gateway." :
-                        vault ? "MacBook Cloud uses port 8005 and requires Vault mode. Open MacBook Cloud through the Mesh dashboard, or switch the MacBook to Vault mode." :
-                        "Check Tailscale and make sure this service is running.")
-                    .setPositiveButton("Retry", (dialog, which) -> browser.loadUrl(request.getUrl().toString()))
-                    .setNegativeButton("Close", null).show();
-            }
-            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if (!request.isForMainFrame() || !"100.101.38.17".equals(request.getUrl().getHost())) return;
-                pageFailed = true;
-                pageLoading = false;
-                connectionTitle.setText("Windows rejected the connection");
-                connectionNote.setText("Gateway returned HTTP " + response.getStatusCode() + ". Check that this Pixel is on the same Tailscale network and reconnect.");
-                connectionPanel.setVisibility(android.view.View.VISIBLE);
-            }
-            @Override public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
-                if (!(MAC.equals(host) || (MAC + ":8005").equals(host)) || !allowed(currentPage)
-                    || currentPage.getPort() != 8005 || !MAC.equals(currentPage.getHost())) { handler.cancel(); return; }
                 LinearLayout fields = new LinearLayout(MainActivity.this);
                 fields.setOrientation(LinearLayout.VERTICAL);
                 fields.setPadding(36, 0, 36, 0);
@@ -267,96 +213,288 @@ public final class MainActivity extends Activity {
                 password.setInputType(129);
                 fields.addView(user);
                 fields.addView(password);
-                new AlertDialog.Builder(MainActivity.this).setTitle("MacBook Vault login").setView(fields)
+                new AlertDialog.Builder(MainActivity.this).setTitle("MacBook Cloud login").setView(fields)
                     .setPositiveButton("Sign in", (dialog, which) -> {
                         String name = user.getText().toString();
                         String secret = password.getText().toString();
                         vaultAuth = "Basic " + Base64.encodeToString((name + ":" + secret).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
                         handler.proceed(name, secret);
-                    }).setNegativeButton("Cancel", (dialog, which) -> handler.cancel())
+                    })
+                    .setNegativeButton("Cancel", (dialog, which) -> handler.cancel())
                     .setOnCancelListener(dialog -> handler.cancel()).show();
             }
         });
+
         browser.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams parameters) {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams parameters) {
                 if (pendingFiles != null) pendingFiles.onReceiveValue(null);
                 pendingFiles = result;
-                try { startActivityForResult(parameters.createIntent(), 41); }
-                catch (Exception error) { pendingFiles.onReceiveValue(null); pendingFiles = null; }
-                return true;
-            }
-            @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, android.webkit.JsPromptResult result) {
-                if (!url.startsWith(HOME)) return super.onJsPrompt(view, url, message, defaultValue, result);
-                EditText field = new EditText(MainActivity.this);
-                field.setSingleLine(true);
-                field.setText(defaultValue);
-                new AlertDialog.Builder(MainActivity.this).setTitle(message).setView(field)
-                    .setPositiveButton("OK", (dialog, which) -> result.confirm(field.getText().toString()))
-                    .setNegativeButton("Cancel", (dialog, which) -> result.cancel())
-                    .setOnCancelListener(dialog -> result.cancel()).show();
-                return true;
-            }
-        });
-        browser.setDownloadListener((url, userAgent, disposition, mime, length) -> {
-            Uri uri = Uri.parse(url);
-            if (!allowed(uri)) return;
-            try {
-                DownloadManager.Request request = new DownloadManager.Request(uri);
-                String filename = URLUtil.guessFileName(url, disposition, mime).replaceAll("[/\\\\]", "_");
-                if ("100.101.38.17".equals(uri.getHost()) && ("/api/download".equals(uri.getPath()) || "/api/vault/download".equals(uri.getPath()) || "/api/samsung/download".equals(uri.getPath()))) {
-                    String relative = uri.getQueryParameter("path");
-                    if (relative != null && !relative.isEmpty()) {
-                        filename = relative.substring(relative.lastIndexOf('/') + 1).replaceAll("[/\\\\]", "_");
-                    }
+                try {
+                    startActivityForResult(parameters.createIntent(), 41);
+                } catch (Exception error) {
+                    pendingFiles.onReceiveValue(null);
+                    pendingFiles = null;
                 }
-                String cookie = CookieManager.getInstance().getCookie(url);
-                if (cookie != null) request.addRequestHeader("Cookie", cookie);
-                if (MAC.equals(uri.getHost()) && uri.getPort() == 8005 && vaultAuth != null) request.addRequestHeader("Authorization", vaultAuth);
-                request.setTitle(filename).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
-                getSystemService(DownloadManager.class).enqueue(request);
-                Toast.makeText(this, "Saving to Downloads", Toast.LENGTH_SHORT).show();
-            } catch (RuntimeException ex) {
-                Toast.makeText(this, "Could not start download", Toast.LENGTH_LONG).show();
+                return true;
             }
         });
-        browser.loadUrl(HOME);
-        reconnectHandler.postDelayed(readyCheck, 450);
-        reconnectHandler.postDelayed(reconnectTask, 5000);
+
+        browser.setDownloadListener((url, userAgent, disposition, mime, length) -> {
+            String filename = URLUtil.guessFileName(url, disposition, mime).replaceAll("[/\\\\]", "_");
+            enqueueDownload(url, filename, null);
+        });
+
+        loadDashboard();
     }
 
-    private static boolean isMacChat(Uri uri) {
-        return (MAC.equals(uri.getHost()) && uri.getPort() == 8080)
-            || ("100.101.38.17".equals(uri.getHost()) && uri.getPath() != null && uri.getPath().startsWith("/mac-llama/"));
+    private void enqueueDownload(String url, String filename, String auth) {
+        Uri uri = Uri.parse(url);
+        if (!allowed(uri)) return;
+        try {
+            DownloadManager.Request request = new DownloadManager.Request(uri);
+            String cleanName = (filename == null || filename.trim().isEmpty())
+                ? URLUtil.guessFileName(url, null, null).replaceAll("[/\\\\]", "_")
+                : filename.replaceAll("[/\\\\]", "_");
+            String effectiveAuth = (auth != null && !auth.isEmpty()) ? auth
+                : ((MAC.equals(uri.getHost()) && uri.getPort() == 8005) ? vaultAuth : null);
+            if (effectiveAuth != null && !effectiveAuth.isEmpty()) {
+                request.addRequestHeader("Authorization", effectiveAuth);
+            }
+            request.setTitle(cleanName)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName);
+            getSystemService(DownloadManager.class).enqueue(request);
+        } catch (RuntimeException ex) {
+            runOnUiThread(() -> Toast.makeText(this, "Could not start download", Toast.LENGTH_LONG).show());
+        }
     }
 
-    @Override protected void onActivityResult(int request, int result, Intent data) {
+    private void dispatchJsCallback(String cbId, JSONObject payload) {
+        final String js = "window.__meshCb && window.__meshCb(" + JSONObject.quote(cbId) + "," + payload.toString() + ");";
+        runOnUiThread(() -> browser.evaluateJavascript(js, null));
+    }
+
+    private String getDisplayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return cursor.getString(idx);
+            }
+        } catch (Exception ignored) {}
+        String last = uri.getLastPathSegment();
+        return (last != null && !last.isEmpty()) ? last : "upload.bin";
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == 41 && pendingFiles != null) {
             pendingFiles.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             pendingFiles = null;
+            return;
+        }
+        if (request == 42 && pendingUploadCb != null) {
+            final String cb = pendingUploadCb;
+            final String uploadUrl = pendingUploadUrl;
+            final String auth = pendingUploadAuth;
+            pendingUploadCb = null;
+            pendingUploadUrl = null;
+            pendingUploadAuth = null;
+
+            if (result != RESULT_OK || data == null || data.getData() == null) {
+                try {
+                    JSONObject err = new JSONObject();
+                    err.put("ok", false);
+                    err.put("error", "cancelled");
+                    dispatchJsCallback(cb, err);
+                } catch (Exception ignored) {}
+                return;
+            }
+            final Uri fileUri = data.getData();
+            executor.execute(() -> {
+                JSONObject res = new JSONObject();
+                HttpURLConnection conn = null;
+                try {
+                    String boundary = "----PixelMesh" + System.currentTimeMillis();
+                    String name = getDisplayName(fileUri).replace("\"", "_");
+                    conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(60000);
+                    conn.setDoOutput(true);
+                    conn.setRequestMethod("POST");
+                    conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                    if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
+
+                    try (DataOutputStream out = new DataOutputStream(conn.getOutputStream());
+                         InputStream in = getContentResolver().openInputStream(fileUri)) {
+                        out.writeBytes("--" + boundary + "\r\n");
+                        out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"" + name + "\"\r\n");
+                        out.writeBytes("Content-Type: application/octet-stream\r\n\r\n");
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while (in != null && (n = in.read(buf)) != -1) out.write(buf, 0, n);
+                        out.writeBytes("\r\n--" + boundary + "--\r\n");
+                        out.flush();
+                    }
+                    int code = conn.getResponseCode();
+                    res.put("ok", code >= 200 && code < 400);
+                    res.put("code", code);
+                } catch (Exception e) {
+                    try {
+                        res.put("ok", false);
+                        res.put("error", e.getMessage());
+                    } catch (Exception ignored) {}
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                dispatchJsCallback(cb, res);
+            });
         }
     }
-    @Override protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-    }
-    @Override protected void onResume() {
-        super.onResume();
-        if (browser != null && connectionPanel.getVisibility() == android.view.View.VISIBLE) browser.loadUrl(HOME);
-    }
-    @Override protected void onDestroy() {
-        reconnectHandler.removeCallbacks(reconnectTask);
-        reconnectHandler.removeCallbacks(readyCheck);
+
+    @Override
+    protected void onDestroy() {
+        executor.shutdownNow();
         super.onDestroy();
     }
-    @Override public void onBackPressed() {
+
+    @Override
+    public void onBackPressed() {
         String url = browser.getUrl();
-        if (url != null && url.startsWith(HOME) && "/".equals(Uri.parse(url).getPath())) {
+        if (url != null && url.startsWith(DASHBOARD_ORIGIN)) {
             browser.evaluateJavascript("typeof window.meshBack === 'function' && window.meshBack()", result -> {
-                if (!"true".equals(result)) browser.loadUrl(HOME);
+                if (!"true".equals(result)) finish();
             });
+        } else if (browser.canGoBack()) {
+            browser.goBack();
         } else {
-            browser.loadUrl(HOME);
+            loadDashboard();
+        }
+    }
+
+    public final class MeshBridge {
+        @JavascriptInterface
+        public void probeNodes() {
+            executor.execute(() -> {
+                JSONObject map = new JSONObject();
+                try {
+                    map.put("samsung", tcpOpen(SAMSUNG, 8005));
+                    map.put("macCloud", tcpOpen(MAC, 8005));
+                    map.put("macAi", tcpOpen(MAC, 8080));
+                    map.put("winGw", tcpOpen(WINDOWS, 8791));
+                } catch (Exception ignored) {}
+                final String js = "window.__onProbe && window.__onProbe(" + map.toString() + ");";
+                runOnUiThread(() -> browser.evaluateJavascript(js, null));
+            });
+        }
+
+        private boolean tcpOpen(String host, int port) {
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(host, port), 1200);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void httpRequest(String cbId, String method, String urlStr, String auth, String body, String contentType) {
+            executor.execute(() -> {
+                JSONObject res = new JSONObject();
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                    conn.setConnectTimeout(4500);
+                    conn.setReadTimeout(12000);
+                    conn.setRequestMethod(method != null && !method.isEmpty() ? method : "GET");
+                    if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
+                    if (body != null && !body.isEmpty()) {
+                        conn.setDoOutput(true);
+                        if (contentType != null && !contentType.isEmpty()) {
+                            conn.setRequestProperty("Content-Type", contentType);
+                        }
+                        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                        conn.getOutputStream().write(bytes);
+                    }
+                    int code = conn.getResponseCode();
+                    InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                    String respBody = "";
+                    if (stream != null) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = stream.read(buf)) != -1) out.write(buf, 0, n);
+                        respBody = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                    }
+                    res.put("ok", code >= 200 && code < 400);
+                    res.put("code", code);
+                    res.put("body", respBody);
+                } catch (Exception e) {
+                    try {
+                        res.put("ok", false);
+                        res.put("code", 0);
+                        res.put("error", e.getMessage());
+                    } catch (Exception ignored) {}
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                dispatchJsCallback(cbId, res);
+            });
+        }
+
+        @JavascriptInterface
+        public void pickAndUpload(String cbId, String uploadUrl, String auth) {
+            runOnUiThread(() -> {
+                pendingUploadCb = cbId;
+                pendingUploadUrl = uploadUrl;
+                pendingUploadAuth = auth;
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("*/*");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Select file"), 42);
+                } catch (Exception e) {
+                    pendingUploadCb = null;
+                    try {
+                        JSONObject err = new JSONObject();
+                        err.put("ok", false);
+                        err.put("error", e.getMessage());
+                        dispatchJsCallback(cbId, err);
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void downloadFile(String url, String filename, String auth) {
+            enqueueDownload(url, filename, auth);
+        }
+
+        @JavascriptInterface
+        public void openDownloads() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Open Files app -> Downloads", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void setVaultAuth(String auth) {
+            vaultAuth = auth;
+        }
+
+        @JavascriptInterface
+        public void openExternal(String url) {
+            runOnUiThread(() -> browser.loadUrl(url));
+        }
+
+        @JavascriptInterface
+        public void goDashboard() {
+            runOnUiThread(() -> loadDashboard());
         }
     }
 }
