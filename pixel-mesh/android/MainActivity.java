@@ -1,4 +1,4 @@
-package com.mesh.pixel;
+package com.aryan.pixelmesh;
 
 import android.app.Activity;
 import android.app.AlertDialog;
