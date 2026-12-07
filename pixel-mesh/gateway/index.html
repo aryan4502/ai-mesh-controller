@@ -8,14 +8,14 @@
     <section id="home">
       <h2>Storage</h2>
       <div class="storage-group">
-        <button class="device" id="windows-files"><i class="device-icon drive-icon" aria-hidden="true"></i><span class="device-text"><strong>Windows Files</strong><small>Desktop, Downloads and more</small></span></button>
-        <button class="device" id="mac-files"><i class="device-icon laptop-icon" aria-hidden="true"></i><span class="device-text"><strong>MacBook Cloud</strong><small>MacBook Air vault</small></span></button>
-        <button class="device" id="samsung-files"><i class="device-icon phone-icon" aria-hidden="true"></i><span class="device-text"><strong>Samsung Storage</strong><small>Phone files</small></span></button>
+        <button class="device" id="windows-files"><i class="device-icon drive-icon" aria-hidden="true"></i><span class="device-text"><strong><span class="status-dot online" id="dot-windows"></span>Windows Files</strong><small>Desktop, Downloads and more</small></span></button>
+        <button class="device" id="mac-files"><i class="device-icon laptop-icon" aria-hidden="true"></i><span class="device-text"><strong><span class="status-dot" id="dot-mac-cloud"></span>MacBook Cloud</strong><small>MacBook Air vault</small></span></button>
+        <button class="device" id="samsung-files"><i class="device-icon phone-icon" aria-hidden="true"></i><span class="device-text"><strong><span class="status-dot" id="dot-samsung"></span>Samsung Storage</strong><small>Phone files</small></span></button>
       </div>
       <h2>AI servers</h2>
       <div class="ai-group">
-        <article><div><strong>MSI Workstation</strong><span class="subtitle" id="msi-state">Checking…</span><label class="model-choice" for="msi-model">Installed model<select id="msi-model" disabled><option>Checking models…</option></select></label></div><div class="actions" id="msi-actions"></div></article>
-        <article><div><strong>MacBook Air</strong><span class="subtitle" id="mac-state">Checking…</span><label class="model-choice" for="mac-model">Installed model<select id="mac-model" disabled><option>Checking models…</option></select></label></div><div class="actions" id="mac-actions"></div><p>Starting MacBook AI pauses MacBook Cloud.</p></article>
+        <article><div><strong><span class="status-dot" id="dot-msi"></span>MSI Workstation</strong><span class="subtitle" id="msi-state">Checking…</span><label class="model-choice" for="msi-model">Installed model<select id="msi-model" disabled><option>Checking models…</option></select></label></div><div class="actions" id="msi-actions"></div></article>
+        <article><div><strong><span class="status-dot" id="dot-mac"></span>MacBook Air</strong><span class="subtitle" id="mac-state">Checking…</span><label class="model-choice" for="mac-model">Installed model<select id="mac-model" disabled><option>Checking models…</option></select></label></div><div class="actions" id="mac-actions"></div><p>Starting MacBook AI pauses MacBook Cloud.</p></article>
       </div>
     </section>
     <section id="files" hidden>

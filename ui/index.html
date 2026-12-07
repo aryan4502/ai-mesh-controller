@@ -47,10 +47,10 @@
             <div class="device-illustration"><i class="desk-icon icon-drive" aria-hidden="true"></i></div>
             <div class="device-head">
               <div class="device-title-block">
-                <div class="device-name">Samsung Storage</div>
+                <div class="device-name" style="display:flex;align-items:center;gap:8px;"><span class="led" id="samsung-led" aria-hidden="true"></span><span>Samsung Storage</span></div>
                 <div class="device-ip mono" id="samsung-ip-label" hidden>100.94.14.87:8005</div>
               </div>
-              <span class="pill pill-accent">Termux Vault</span>
+              <span class="pill" id="samsung-status-pill">Checking...</span>
             </div>
             <p class="device-desc">
               Direct file manager for DCIM, Download, Documents, Pictures, Movies &amp; Music.
@@ -69,7 +69,7 @@
             <div class="device-illustration"><i class="desk-icon icon-laptop" aria-hidden="true"></i></div>
             <div class="device-head">
               <div class="device-title-block">
-                <div class="device-name">MacBook Cloud</div>
+                <div class="device-name" style="display:flex;align-items:center;gap:8px;"><span class="led" id="mac-cloud-led" aria-hidden="true"></span><span>MacBook Cloud</span></div>
                 <div class="device-ip mono" id="macbook-ip-label" hidden>100.126.122.104</div>
               </div>
               <span class="pill" id="macbook-health-pill">Checking...</span>
@@ -92,7 +92,7 @@
         <div class="glass-card msi-strip">
           <div class="msi-strip-left">
             <i class="desk-icon icon-monitor" aria-hidden="true"></i>
-            <span class="led" id="msi-led" aria-hidden="true" hidden></span>
+            <span class="led" id="msi-led" aria-hidden="true"></span>
             <div>
               <div class="msi-title">MSI Workstation</div>
               <p class="hardware-note">Qwen3.5 · 9B</p>
@@ -107,7 +107,7 @@
           <div class="server-address mono">http://127.0.0.1:8080</div>
         </div>
         <div class="glass-card server-card">
-          <div class="msi-strip-left"><i class="desk-icon icon-laptop" aria-hidden="true"></i><div><div class="msi-title">MacBook Air</div><p class="hardware-note">Llama Chat</p></div></div>
+          <div class="msi-strip-left"><i class="desk-icon icon-laptop" aria-hidden="true"></i><span class="led" id="mac-ai-led" aria-hidden="true"></span><div><div class="msi-title">MacBook Air</div><p class="hardware-note" id="home-mac-models-label">Checking models...</p><select id="home-mac-model-select" class="profile-select mono" style="margin-top:6px;max-width:220px;" aria-label="MacBook AI Model"></select></div></div>
           <div class="server-actions"><button type="button" class="btn btn-primary" id="open-mac-ai-btn">Start AI</button><button type="button" class="btn btn-subtle hidden" id="mac-stop-home-btn">Stop</button></div>
           <div class="server-address mono">http://100.126.122.104:8080</div>
         </div>

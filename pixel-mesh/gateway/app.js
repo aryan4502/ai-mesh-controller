@@ -345,6 +345,10 @@ function controlsFor(server, state, fromEntry) {
   return [];
 }
 function renderAI() {
+  get("dot-msi")?.classList.toggle("online", aiStates.msi === "ready");
+  get("dot-mac")?.classList.toggle("online", aiStates.mac === "ready");
+  get("dot-mac-cloud")?.classList.toggle("online", Boolean(aiStates.macCloud));
+  get("dot-samsung")?.classList.toggle("online", Boolean(aiStates.samsung));
   for (const server of ["msi", "mac"]) {
     const state = commandsPending.get(server) || aiStates[server];
     get(server + "-state").textContent = stateLabel[state];

@@ -279,10 +279,16 @@ async function body(req) {
   try { return JSON.parse(Buffer.concat(chunks).toString()); } catch { fail(400, "Invalid request."); }
 }
 async function macModels() {
-  const { stdout } = await run("ssh.exe", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "aryan@100.126.122.104", "~/mesh_controller_backend.sh models"], { windowsHide: true, timeout: 10000 });
-  let listed;
-  try { listed = JSON.parse(stdout); } catch { listed = stdout.split(/[\r\n,]+/); }
-  return Array.isArray(listed) ? listed.map(value => String(value).trim().replace(/^-\s*/, "")).filter(value => /^[A-Za-z0-9._:/-]+$/.test(value)) : [];
+  const { stdout } = await run("ssh.exe", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "aryan@100.126.122.104", "~/MeshNode/bin/mesh ai list"], { windowsHide: true, timeout: 10000 });
+  const models = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const cleaned = trimmed.replace(/^\[\*ACTIVE\*\]\s*/i, "").replace(/^\[\s*\]\s*/, "").split("->")[0].trim();
+    const name = cleaned.split("(")[0].trim();
+    if (name && /^[A-Za-z0-9._:/-]+$/.test(name)) models.push(name);
+  }
+  return models;
 }
 async function control(action, model = "") {
   const commands = {
@@ -300,7 +306,7 @@ async function control(action, model = "") {
       if (action === "mac-ai" && model) {
         const available = await macModels();
         if (!available.includes(model)) fail(400, "Choose an installed MacBook model.");
-        commands["mac-ai"] = `~/MeshNode/bin/mesh mode off && ~/mesh_controller_backend.sh ai ${model}`;
+        commands["mac-ai"] = `~/MeshNode/bin/mesh ai start ${model}`;
       }
       if (action === "mac-ai" && await macReady()) return;
       if (action === "mac-ai" && Date.now() < macStartingUntil) return;
@@ -360,8 +366,14 @@ http.createServer(async (req, res) => {
     if (req.method === "GET" && route === "/api/msi/ready") return json(res, 200, { ready: await msiReady() });
     if (req.method === "GET" && route === "/api/mac-ai/ready") return json(res, 200, { ready: await macReady() });
     if (req.method === "GET" && route === "/api/ai/status") {
-      const [msi, mac] = await Promise.all([serverState("msi"), serverState("mac")]);
-      return json(res, 200, { msi, mac });
+      const probe = (u) => fetch(u, { signal: AbortSignal.timeout(1500) }).then(r => r.ok || r.status === 401).catch(() => false);
+      const [msi, mac, macCloud, samsung] = await Promise.all([
+        serverState("msi"),
+        serverState("mac"),
+        probe("http://100.126.122.104:8005/vault/"),
+        probe("http://100.94.14.87:8005/"),
+      ]);
+      return json(res, 200, { msi, mac, macCloud, samsung });
     }
     if (req.method === "GET" && route === "/api/ai/models") {
       const [msi, mac] = await Promise.all([

@@ -97,11 +97,17 @@ const els = {
   viewAi: document.getElementById("view-ai"),
 
   cardSamsung: document.getElementById("card-samsung"),
+  samsungLed: document.getElementById("samsung-led"),
+  samsungStatusPill: document.getElementById("samsung-status-pill"),
   samsungIpLabel: document.getElementById("samsung-ip-label"),
+  macCloudLed: document.getElementById("mac-cloud-led"),
+  macAiLed: document.getElementById("mac-ai-led"),
   macbookIpLabel: document.getElementById("macbook-ip-label"),
   macbookHealthPill: document.getElementById("macbook-health-pill"),
   homeMacAiTag: document.getElementById("home-mac-ai-tag"),
   homeMacVaultTag: document.getElementById("home-mac-vault-tag"),
+  homeMacModelsLabel: document.getElementById("home-mac-models-label"),
+  homeMacModelSelect: document.getElementById("home-mac-model-select"),
   openMacCloudBtn: document.getElementById("open-mac-cloud-btn"),
   openMacAiBtn: document.getElementById("open-mac-ai-btn"),
 
@@ -316,6 +322,28 @@ function updateHardwarePolling(nodeId) {
 async function pingMesh() {
   const enabled = state.nodes.filter((n) => n.enabled !== false && n.id !== "msi-workstation");
   const msi = pollMsiState();
+
+  const samsungTarget = getStorageTarget("samsung-storage");
+  const macTarget = getStorageTarget("macbook-vault");
+  if (samsungTarget) {
+    invoke("check_storage_online", { baseUrl: samsungTarget.base_url })
+      .then((up) => {
+        if (els.samsungLed) els.samsungLed.classList.toggle("online", Boolean(up));
+        if (els.samsungStatusPill) {
+          els.samsungStatusPill.className = up ? "pill pill-online" : "pill";
+          els.samsungStatusPill.textContent = up ? "Connected" : "Offline";
+        }
+      })
+      .catch(() => {});
+  }
+  if (macTarget) {
+    invoke("check_storage_online", { baseUrl: macTarget.base_url })
+      .then((up) => {
+        if (els.macCloudLed) els.macCloudLed.classList.toggle("online", Boolean(up));
+      })
+      .catch(() => {});
+  }
+
   if (enabled.length === 0) return msi;
   try {
     const results = await invoke("check_mesh_health", { nodes: enabled });
@@ -390,6 +418,7 @@ async function refreshMacMeshStatus() {
         const up = res.vault_status.toUpperCase().startsWith("UP");
         els.homeMacVaultTag.textContent = `Vault :8005 · ${up ? "UP" : "DOWN"}`;
         els.homeMacVaultTag.classList.toggle("is-on", up);
+        if (els.macCloudLed) els.macCloudLed.classList.toggle("online", up);
       }
       if (res.disk) els.statDisk.textContent = res.disk;
       if (res.ram) els.statRam.textContent = res.ram;
@@ -408,6 +437,7 @@ async function refreshMacMeshStatus() {
 
 function renderHomeStatus() {
   const macH = state.healthById["macbook-air"];
+  if (els.macAiLed) els.macAiLed.classList.toggle("online", Boolean(macH?.online));
   els.openMacAiBtn.textContent = macH?.online ? "Open chat" : "Start AI";
   document.getElementById("mac-stop-home-btn").classList.toggle("hidden", !macH?.online);
   if (macH?.online) {
@@ -1286,31 +1316,38 @@ function renderFormattedText(rawText) {
 /* ==================== AI VIEW ==================== */
 
 async function loadMacBookModels() {
-  if (!els.macModelSelect) return;
-  els.macModelSelect.disabled = true;
-  els.macModelSelect.innerHTML = `<option value="">Loading models...</option>`;
+  const selects = [els.macModelSelect, els.homeMacModelSelect].filter(Boolean);
+  for (const s of selects) {
+    s.disabled = true;
+    s.innerHTML = `<option value="">Loading models...</option>`;
+  }
   try {
     const models = await invoke("macbook_models");
-    els.macModelSelect.innerHTML = "";
+    for (const s of selects) s.innerHTML = "";
     if (!models || models.length === 0) {
-      els.macModelSelect.innerHTML = `<option value="">No GGUF models found</option>`;
+      for (const s of selects) s.innerHTML = `<option value="">No GGUF models found</option>`;
+      if (els.homeMacModelsLabel) els.homeMacModelsLabel.textContent = "No GGUF models found";
       return;
     }
+    if (els.homeMacModelsLabel) {
+      els.homeMacModelsLabel.textContent = `${models.length} model(s) installed`;
+    }
     for (const m of models) {
-      const opt = document.createElement("option");
-      opt.value = m.name;
-      opt.textContent = `${m.name}${m.size ? ` (${m.size})` : ""}${m.active ? " · Active" : ""}`;
-      if (m.active) {
-        opt.selected = true;
-        state.activeMacModel = m.name;
+      for (const s of selects) {
+        const opt = document.createElement("option");
+        opt.value = m.name;
+        opt.textContent = `${m.name}${m.size ? ` (${m.size})` : ""}${m.active ? " · Active" : ""}`;
+        if (m.active) opt.selected = true;
+        s.appendChild(opt);
       }
-      els.macModelSelect.appendChild(opt);
+      if (m.active) state.activeMacModel = m.name;
     }
   } catch (err) {
-    els.macModelSelect.innerHTML = `<option value="">SSH unavailable</option>`;
+    for (const s of selects) s.innerHTML = `<option value="">SSH unavailable</option>`;
+    if (els.homeMacModelsLabel) els.homeMacModelsLabel.textContent = "Llama Chat (SSH offline)";
     logDebug(`Load MacBook models error: ${err}`);
   } finally {
-    els.macModelSelect.disabled = false;
+    for (const s of selects) s.disabled = false;
   }
 }
 
@@ -2083,6 +2120,23 @@ els.macModelSelect?.addEventListener("change", async (e) => {
   }
 });
 
+els.homeMacModelSelect?.addEventListener("change", async (e) => {
+  const model = e.target.value;
+  if (!model) return;
+  setStatusLog(`Starting ${model} on MacBook Air...`);
+  try {
+    const res = await invoke("macbook_start_ai", { model });
+    setStatusLog(res.message);
+    if (res.ok) {
+      state.activeMacModel = model;
+      await loadMacBookModels();
+      setTimeout(() => { pingMesh(); }, 2000);
+    }
+  } catch (err) {
+    setStatusLog(`Model switch error: ${err}`);
+  }
+});
+
 els.toggleDebugBtn.addEventListener("click", () => {
   els.debugWrap.classList.toggle("hidden");
 });
@@ -2109,6 +2163,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     window.addEventListener("focus", pollMsiState);
     await pingMesh();
     await refreshMacMeshStatus();
+    loadMacBookModels();
   } catch (err) {
     setStatusLog(`Startup error: ${err}`);
   }

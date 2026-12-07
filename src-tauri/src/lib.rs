@@ -2188,6 +2188,51 @@ async fn samsung_live_stats(state: State<'_, AppState>) -> Result<serde_json::Va
     Ok(serde_json::json!({"ram": ram, "free": free, "used": used, "total": total}))
 }
 
+fn infer_media_mime(url: &str) -> &'static str {
+    let clean = url.split('?').next().unwrap_or(url).to_lowercase();
+    if clean.ends_with(".mp4") || clean.ends_with(".m4v") {
+        "video/mp4"
+    } else if clean.ends_with(".webm") {
+        "video/webm"
+    } else if clean.ends_with(".mov") {
+        "video/quicktime"
+    } else if clean.ends_with(".mkv") {
+        "video/x-matroska"
+    } else if clean.ends_with(".avi") {
+        "video/x-msvideo"
+    } else if clean.ends_with(".mp3") {
+        "audio/mpeg"
+    } else if clean.ends_with(".wav") {
+        "audio/wav"
+    } else if clean.ends_with(".ogg") || clean.ends_with(".opus") {
+        "audio/ogg"
+    } else if clean.ends_with(".m4a") || clean.ends_with(".aac") {
+        "audio/mp4"
+    } else if clean.ends_with(".flac") {
+        "audio/flac"
+    } else if clean.ends_with(".jpg") || clean.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if clean.ends_with(".png") {
+        "image/png"
+    } else if clean.ends_with(".webp") {
+        "image/webp"
+    } else if clean.ends_with(".gif") {
+        "image/gif"
+    } else if clean.ends_with(".bmp") {
+        "image/bmp"
+    } else if clean.ends_with(".pdf") {
+        "application/pdf"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+#[tauri::command]
+async fn check_storage_online(state: State<'_, AppState>, base_url: String) -> Result<bool, String> {
+    let url = format!("{}/", normalize_url(&base_url));
+    Ok(matches!(state.health_client.get(&url).send().await, Ok(r) if r.status().is_success() || r.status().as_u16() == 401))
+}
+
 #[tauri::command]
 fn get_media_proxy_port(state: State<'_, AppState>) -> u16 {
     state.media_proxy_port.load(Ordering::Relaxed)
@@ -2290,12 +2335,17 @@ fn start_media_proxy(
 
                 let status_code = resp.status().as_u16();
                 let reason = resp.status().canonical_reason().unwrap_or("OK");
-                let ctype = resp
+                let raw_ctype = resp
                     .headers()
                     .get(reqwest::header::CONTENT_TYPE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("application/octet-stream")
                     .to_string();
+                let ctype = if raw_ctype.starts_with("application/octet-stream") {
+                    infer_media_mime(&decoded_url).to_string()
+                } else {
+                    raw_ctype
+                };
                 let clen = resp
                     .headers()
                     .get(reqwest::header::CONTENT_LENGTH)
@@ -2376,6 +2426,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_media_proxy_port,
+            check_storage_online,
             reveal_in_explorer,
             ai_hardware_stats,
             llama_chat_ready,
