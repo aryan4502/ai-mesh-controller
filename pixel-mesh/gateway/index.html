@@ -25,7 +25,8 @@
         <div><span>RAM</span><strong id="phone-ram"></strong><span>Used / total</span></div>
       </section>
       <nav id="phone-quick-folders" aria-label="Quick folders" hidden></nav>
-      <p id="capacity"></p><div class="file-toolbar actions"><button id="up">Up</button><button id="folder">New folder</button><label class="button" for="pick">Upload</label><input type="file" id="pick" hidden></div>
+      <p id="capacity"></p><div class="file-toolbar actions"><button id="up">Up</button><button id="select-all">Select All</button><button id="view-grid">Grid</button><button id="folder">New folder</button><label class="button" for="pick">Upload</label><input type="file" id="pick" hidden></div>
+      <div id="batch-bar" class="actions" hidden><span id="batch-count">0 selected</span><button id="batch-download">Download Selected</button><button id="batch-clear">Clear</button></div>
       <p id="path" aria-label="Current folder"></p><input type="search" id="file-search" aria-label="Filter this folder" placeholder="Filter this folder"><progress id="upload-progress" max="100" hidden></progress><ul id="entries"></ul><p id="empty-list" hidden>No matching items.</p>
       <a id="phone-trash" href="http://100.94.14.87:8005/trash" hidden>Trash and recovery</a>
     </section>
@@ -41,5 +42,9 @@
     <p>This stops the server for both your PC and phone. Check that no important chat or task is running on the PC.</p>
     <div class="actions"><button value="cancel" autofocus>Keep running</button><button value="stop">Stop MSI AI</button></div>
   </form>
+</dialog>
+<dialog id="media-preview" aria-labelledby="media-name">
+  <div class="media-head"><strong id="media-name">Preview</strong><div class="actions"><button type="button" id="media-prev">‹</button><button type="button" id="media-next">›</button><a id="media-dl" download>Download</a><button type="button" id="media-close">Close</button></div></div>
+  <div id="media-stage"></div>
 </dialog>
 </body></html>

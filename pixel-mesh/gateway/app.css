@@ -151,3 +151,19 @@ button, .actions a, .button { background: #2a2c2d; border-color: #494b4c; }
 .model-choice select { display: block; width: min(100%, 260px); min-height: 38px; margin-top: 5px; padding: 6px 9px; background: #282a2b; color: #f4f4f2; border: 1px solid #454748; border-radius: 8px; font: 13px system-ui, sans-serif; }
 .model-choice select:disabled { opacity: .65; }
 .waiting .model-choice select { margin-inline: auto; }
+
+#batch-bar { padding: 8px 10px; margin: 6px 0; border: 1px solid #353738; border-radius: 10px; background: #1a1c1d; align-items: center; }
+#batch-bar span { margin-right: auto; font-size: 13px; color: #d8d9d7; }
+#entries.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px; }
+#entries.grid li { border: 1px solid #353738; border-radius: 10px; overflow: hidden; }
+#entries.grid .entry { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; }
+.thumb-box { width: 100%; height: 110px; border-radius: 7px; background: #111213; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #bfc0bc; font-size: 12px; }
+.thumb-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.entry.selected { background: #26313a !important; }
+#media-preview { width: min(94vw, 680px); max-width: 94vw; background: #141517; color: #f4f4f2; border: 1px solid #3a3c3e; border-radius: 14px; padding: 12px; }
+#media-preview::backdrop { background: rgba(0, 0, 0, .78); }
+.media-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.media-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; font-size: 14px; }
+#media-stage { display: flex; align-items: center; justify-content: center; min-height: 200px; max-height: 70vh; background: #090a0b; border-radius: 10px; overflow: hidden; }
+#media-stage video, #media-stage img { max-width: 100%; max-height: 68vh; display: block; }
+#media-stage audio { width: 92%; }

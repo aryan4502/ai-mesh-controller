@@ -157,6 +157,19 @@ function samsungStats(html) {
     disk: disk ? { free: Number(disk[1]), used: Number(disk[2]), total: Number(disk[3]) } : null };
 }
 
+function mediaMime(name) {
+  const ext = path.extname(String(name || "")).toLowerCase();
+  return ({
+    ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska", ".avi": "video/x-msvideo",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4",
+    ".flac": "audio/flac", ".aac": "audio/aac", ".opus": "audio/opus",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+    ".gif": "image/gif", ".bmp": "image/bmp", ".svg": "image/svg+xml",
+    ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8",
+  })[ext] || "application/octet-stream";
+}
+
 async function remoteStorageApi(req, res, url, relative, samsung = false) {
   const prefix = samsung ? "/" : "/vault/";
   const remote = remotePath(relative, prefix);
@@ -190,14 +203,24 @@ async function remoteStorageApi(req, res, url, relative, samsung = false) {
     entries.sort((a, b) => Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name));
     return json(res, 200, { entries, ...(samsung ? { stats: samsungStats(html) } : {}) });
   }
-  if (req.method === "GET" && route === "download" && relative) {
-    const upstream = await request(remote);
-    if (!upstream.ok || !upstream.body) fail(upstream.status, `${device} could not download this file.`);
+  if (req.method === "GET" && (route === "download" || route === "preview") && relative) {
+    const isPreview = route === "preview";
+    const upstreamHeaders = {};
+    if (isPreview && req.headers.range) upstreamHeaders.Range = req.headers.range;
+    const upstream = await request(remote, { headers: upstreamHeaders });
+    if (!upstream.ok || !upstream.body) fail(upstream.status, `${device} could not ${isPreview ? "preview" : "download"} this file.`);
+    const headersOut = {
+      "Content-Type": isPreview ? mediaMime(relative) : "application/octet-stream",
+      "Accept-Ranges": "bytes",
+      "Content-Disposition": `${isPreview ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(relative.split("/").at(-1)).replaceAll("'", "%27")}`,
+    };
     if (!upstream.headers.get("content-encoding") && Number(upstream.headers.get("content-length")) > 0) {
-      res.setHeader("Content-Length", upstream.headers.get("content-length"));
+      headersOut["Content-Length"] = upstream.headers.get("content-length");
     }
-    res.writeHead(200, { "Content-Type": "application/octet-stream",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(relative.split("/").at(-1)).replaceAll("'", "%27")}` });
+    if (isPreview && upstream.headers.get("content-range")) {
+      headersOut["Content-Range"] = upstream.headers.get("content-range");
+    }
+    res.writeHead(upstream.status === 206 ? 206 : 200, headersOut);
     return await pipeline(Readable.fromWeb(upstream.body), res);
   }
   if (req.method === "POST" && route === "folder" && relative) {
@@ -347,7 +370,7 @@ http.createServer(async (req, res) => {
       ]);
       return json(res, 200, { msi, mac });
     }
-    if (["/api/files", "/api/download", "/api/folder", "/api/upload"].includes(route) &&
+    if (["/api/files", "/api/download", "/api/preview", "/api/folder", "/api/upload"].includes(route) &&
         ["ready", "starting", "stopping"].includes(await serverState("msi"))) {
       fail(409, "Windows Files are paused while MSI AI is running. Stop MSI AI to open them.");
     }
@@ -363,12 +386,31 @@ http.createServer(async (req, res) => {
       const disk = await statfs(directory);
       return json(res, 200, { entries, free: disk.bavail * disk.bsize, total: disk.blocks * disk.bsize });
     }
-    if (req.method === "GET" && route === "/api/download") {
+    if (req.method === "GET" && (route === "/api/download" || route === "/api/preview")) {
+      const isPreview = route === "/api/preview";
       const file = await filePath(relative);
       const info = await lstat(file);
       if (!info.isFile()) fail(400, "Choose a file.");
-      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": info.size,
-        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file)).replaceAll("'", "%27")}` });
+      const mime = isPreview ? mediaMime(file) : "application/octet-stream";
+      const disp = `${isPreview ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(path.basename(file)).replaceAll("'", "%27")}`;
+      if (isPreview && req.headers.range && info.size > 0) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+        if (m) {
+          const start = m[1] ? Number(m[1]) : 0;
+          const end = m[2] ? Math.min(Number(m[2]), info.size - 1) : info.size - 1;
+          if (start <= end && end < info.size) {
+            res.writeHead(206, {
+              "Content-Type": mime,
+              "Content-Range": `bytes ${start}-${end}/${info.size}`,
+              "Accept-Ranges": "bytes",
+              "Content-Length": end - start + 1,
+              "Content-Disposition": disp,
+            });
+            return await pipeline(createReadStream(file, { start, end }), res);
+          }
+        }
+      }
+      res.writeHead(200, { "Content-Type": mime, "Accept-Ranges": "bytes", "Content-Length": info.size, "Content-Disposition": disp });
       return await pipeline(createReadStream(file), res);
     }
     if (req.method === "POST" && route === "/api/folder" && relative) {

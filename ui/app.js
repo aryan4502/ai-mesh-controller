@@ -67,6 +67,7 @@ const state = {
   viewMode: "list",
   previewList: [],
   previewIndex: 0,
+  lastSavedPath: null,
   msiPhase: "checking",
   msiCommand: null,
   transferHideTimer: null,
@@ -145,7 +146,9 @@ const els = {
   transferCard: document.getElementById("transfer-card"),
   transferLabel: document.getElementById("transfer-label"),
   transferSpeed: document.getElementById("transfer-speed"),
+  transferOpenBtn: document.getElementById("transfer-open-btn"),
   transferBarFill: document.getElementById("transfer-bar-fill"),
+  statusOpenFileBtn: document.getElementById("status-open-file-btn"),
   fileList: document.getElementById("file-list"),
 
   macbookAiBar: document.getElementById("macbook-ai-bar"),
@@ -156,6 +159,8 @@ const els = {
   llamaConvList: document.getElementById("llama-conv-list"),
   aiActiveLed: document.getElementById("ai-active-led"),
   aiActiveModel: document.getElementById("ai-active-model"),
+  macModelSelect: document.getElementById("mac-model-select"),
+  macModelRefreshBtn: document.getElementById("mac-model-refresh-btn"),
   aiEndpointPill: document.getElementById("ai-endpoint-pill"),
   llamaSettingsBtn: document.getElementById("llama-settings-btn"),
   aiStopBtn: document.getElementById("ai-stop-btn"),
@@ -566,9 +571,14 @@ function updateTransferBar(p) {
   els.transferBarFill.style.width = `${pct}%`;
 
   if (p.done || p.error) {
+    if (p.done && p.kind === "download" && state.lastSavedPath) {
+      els.transferOpenBtn.classList.remove("hidden");
+    }
     state.transferHideTimer = setTimeout(() => {
       els.transferCard.classList.add("hidden");
-    }, 2800);
+    }, 8000);
+  } else {
+    els.transferOpenBtn.classList.add("hidden");
   }
 }
 
@@ -665,8 +675,20 @@ function isVideoFile(name) {
   return /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(name || "");
 }
 
+function isAudioFile(name) {
+  return /\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(name || "");
+}
+
 function isImageFile(name) {
   return /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(name || "");
+}
+
+function isPdfFile(name) {
+  return /\.pdf$/i.test(name || "");
+}
+
+function isTextFile(name) {
+  return /\.(txt|md|json|log|csv|py|js|ts|rs|html|css|xml|yaml|yml|sh|bat|ps1|ini|conf)$/i.test(name || "");
 }
 
 function getMediaStreamUrl(target, entry) {
@@ -751,6 +773,9 @@ async function downloadSingleEntry(entry, target) {
     username: target.username || null,
     password: target.password || null,
   });
+  state.lastSavedPath = res.saved_path;
+  els.transferOpenBtn.classList.remove("hidden");
+  els.statusOpenFileBtn.classList.remove("hidden");
   setStatusLog(
     `Saved ${entry.name} (${formatBytes(res.bytes)}) at ${formatSpeed(res.speed_bps)}.`
   );
@@ -758,13 +783,11 @@ async function downloadSingleEntry(entry, target) {
 }
 
 function openMediaPreview(entry, target) {
-  const mediaEntries = state.currentEntries.filter(
-    (e) => !e.is_dir && (isVideoFile(e.name) || isImageFile(e.name))
-  );
-  state.previewList = mediaEntries;
+  const fileEntries = state.currentEntries.filter((e) => !e.is_dir);
+  state.previewList = fileEntries;
   state.previewIndex = Math.max(
     0,
-    mediaEntries.findIndex((e) => e.path === entry.path)
+    fileEntries.findIndex((e) => e.path === entry.path)
   );
   renderMediaPreview(target);
   els.mediaModal.classList.remove("hidden");
@@ -787,11 +810,46 @@ function renderMediaPreview(target) {
     video.preload = "metadata";
     video.src = streamUrl;
     els.mediaStage.appendChild(video);
-  } else {
+  } else if (isAudioFile(entry.name)) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "width:90%;padding:28px 16px;text-align:center;";
+    const title = document.createElement("div");
+    title.className = "mono";
+    title.style.marginBottom = "14px";
+    title.textContent = `♪ ${entry.name}`;
+    const audio = document.createElement("audio");
+    audio.controls = true;
+    audio.autoplay = true;
+    audio.style.width = "100%";
+    audio.src = streamUrl;
+    wrap.append(title, audio);
+    els.mediaStage.appendChild(wrap);
+  } else if (isImageFile(entry.name)) {
     const img = document.createElement("img");
     img.src = streamUrl;
     img.alt = entry.name;
     els.mediaStage.appendChild(img);
+  } else if (isPdfFile(entry.name)) {
+    const frame = document.createElement("iframe");
+    frame.src = streamUrl;
+    frame.style.cssText = "width:100%;height:66vh;border:0;background:#111;";
+    els.mediaStage.appendChild(frame);
+  } else if (isTextFile(entry.name)) {
+    const pre = document.createElement("pre");
+    pre.className = "mono";
+    pre.style.cssText = "width:100%;max-height:66vh;overflow:auto;padding:14px;margin:0;font-size:12px;color:#e2e8f0;white-space:pre-wrap;";
+    pre.textContent = "Loading preview...";
+    els.mediaStage.appendChild(pre);
+    fetch(streamUrl)
+      .then((r) => r.text())
+      .then((t) => { pre.textContent = t.slice(0, 60000); })
+      .catch((e) => { pre.textContent = `Preview unavailable: ${e}`; });
+  } else {
+    const box = document.createElement("div");
+    box.style.cssText = "padding:32px;text-align:center;";
+    const sizeTxt = entry.size_label || formatBytes(entry.size_bytes) || "Unknown size";
+    box.innerHTML = `<div class="mono" style="font-size:14px;margin-bottom:8px;">${escapeHtml(entry.name)}</div><div class="mono" style="color:#9aa5b5;font-size:12px;">Size: ${escapeHtml(sizeTxt)}<br/>Click Download above to save this file to your PC.</div>`;
+    els.mediaStage.appendChild(box);
   }
 }
 
@@ -825,7 +883,9 @@ function renderFileList(entries, target) {
 
   for (const entry of visible) {
     const isSelected = state.selectedPaths.has(entry.path);
-    const isMedia = !entry.is_dir && (isVideoFile(entry.name) || isImageFile(entry.name));
+    const isMedia =
+      !entry.is_dir &&
+      (isVideoFile(entry.name) || isAudioFile(entry.name) || isImageFile(entry.name));
 
     if (state.viewMode === "grid") {
       const card = document.createElement("div");
@@ -871,12 +931,8 @@ function renderFileList(entries, target) {
           toggleSelectEntry(entry);
         } else if (entry.is_dir) {
           loadRemoteDirectory(entry.path);
-        } else if (isMedia) {
-          openMediaPreview(entry, target);
         } else {
-          downloadSingleEntry(entry, target).catch((err) =>
-            setStatusLog(`Download failed: ${err}`)
-          );
+          openMediaPreview(entry, target);
         }
       });
       els.fileList.appendChild(card);
@@ -895,7 +951,7 @@ function renderFileList(entries, target) {
         <i class="desk-icon ${entry.is_dir ? "icon-folder" : "icon-file"}" aria-hidden="true"></i>
         <span class="file-name" title="${escapeHtml(entry.name)}">${escapeHtml(entry.name)}</span>
       </div>
-      <span class="file-kind">${entry.is_dir ? "Folder" : isVideoFile(entry.name) ? "Video" : isImageFile(entry.name) ? "Photo" : "File"}</span>
+      <span class="file-kind">${entry.is_dir ? "Folder" : isVideoFile(entry.name) ? "Video" : isAudioFile(entry.name) ? "Audio" : isImageFile(entry.name) ? "Photo" : "File"}</span>
       <span class="file-size">${escapeHtml(sizeText || "—")}</span>
       <div class="file-right"></div>
     `;
@@ -952,31 +1008,24 @@ function renderFileList(entries, target) {
         loadRemoteDirectory(entry.path);
       });
     } else {
-      if (isMedia) {
-        row.style.cursor = "pointer";
-        row.addEventListener("click", (e) => {
-          if (e.target.closest("button") || e.target.closest("input")) return;
-          if (state.selectionMode) {
-            toggleSelectEntry(entry);
-          } else {
-            openMediaPreview(entry, target);
-          }
-        });
-        const playBtn = document.createElement("button");
-        playBtn.type = "button";
-        playBtn.className = "btn btn-subtle btn-xs";
-        playBtn.textContent = isVideoFile(entry.name) ? "Play Live" : "Preview";
-        playBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
+      row.style.cursor = "pointer";
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button") || e.target.closest("input")) return;
+        if (state.selectionMode) {
+          toggleSelectEntry(entry);
+        } else {
           openMediaPreview(entry, target);
-        });
-        menu.appendChild(playBtn);
-      } else {
-        row.addEventListener("click", (e) => {
-          if (e.target.closest("button") || e.target.closest("input")) return;
-          if (state.selectionMode) toggleSelectEntry(entry);
-        });
-      }
+        }
+      });
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "btn btn-subtle btn-xs";
+      playBtn.textContent = isVideoFile(entry.name) ? "Play Live" : isAudioFile(entry.name) ? "Play Song" : "Preview";
+      playBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMediaPreview(entry, target);
+      });
+      menu.appendChild(playBtn);
 
       const dlBtn = document.createElement("button");
       dlBtn.type = "button";
@@ -1236,11 +1285,41 @@ function renderFormattedText(rawText) {
 
 /* ==================== AI VIEW ==================== */
 
+async function loadMacBookModels() {
+  if (!els.macModelSelect) return;
+  els.macModelSelect.disabled = true;
+  els.macModelSelect.innerHTML = `<option value="">Loading models...</option>`;
+  try {
+    const models = await invoke("macbook_models");
+    els.macModelSelect.innerHTML = "";
+    if (!models || models.length === 0) {
+      els.macModelSelect.innerHTML = `<option value="">No GGUF models found</option>`;
+      return;
+    }
+    for (const m of models) {
+      const opt = document.createElement("option");
+      opt.value = m.name;
+      opt.textContent = `${m.name}${m.size ? ` (${m.size})` : ""}${m.active ? " · Active" : ""}`;
+      if (m.active) {
+        opt.selected = true;
+        state.activeMacModel = m.name;
+      }
+      els.macModelSelect.appendChild(opt);
+    }
+  } catch (err) {
+    els.macModelSelect.innerHTML = `<option value="">SSH unavailable</option>`;
+    logDebug(`Load MacBook models error: ${err}`);
+  } finally {
+    els.macModelSelect.disabled = false;
+  }
+}
+
 function openMacBookAi() {
   state.aiTargetNodeId = "macbook-air";
-  setAppSidebarCollapsed(true);
   showView("ai", "MacBook Air · Llama Chat");
   els.macbookAiBar.classList.remove("hidden");
+  els.macModelSelect.classList.remove("hidden");
+  els.macModelRefreshBtn.classList.remove("hidden");
   els.aiBarTitle.textContent = "MacBook AI Mode (:8080)";
   els.aiEndpointPill.textContent = "http://100.126.122.104:8080";
   els.aiStopBtn.classList.remove("hidden");
@@ -1249,14 +1328,16 @@ function openMacBookAi() {
   renderChat();
 
   openReadyChat("macbook-air");
+  loadMacBookModels();
 }
 
 function openMsiAi() {
   state.aiTargetNodeId = "msi-workstation";
-  setAppSidebarCollapsed(true);
   showView("ai", "MSI Workstation · Llama Chat");
   openReadyChat("msi-workstation");
   els.macbookAiBar.classList.remove("hidden");
+  els.macModelSelect.classList.add("hidden");
+  els.macModelRefreshBtn.classList.add("hidden");
   els.aiBarTitle.textContent = "MSI Local AI (:8080)";
   els.aiEndpointPill.textContent = "http://127.0.0.1:8080";
   els.aiStopBtn.classList.add("hidden");
@@ -1932,6 +2013,16 @@ els.batchTrashBtn.addEventListener("click", async () => {
   }
 });
 
+const openLastDownloadedFile = () => {
+  if (state.lastSavedPath) {
+    invoke("reveal_in_explorer", { path: state.lastSavedPath }).catch((e) =>
+      setStatusLog(`Could not open File Manager: ${e}`)
+    );
+  }
+};
+els.transferOpenBtn?.addEventListener("click", openLastDownloadedFile);
+els.statusOpenFileBtn?.addEventListener("click", openLastDownloadedFile);
+
 els.closeMediaBtn.addEventListener("click", closeMediaPreview);
 els.mediaPrevBtn.addEventListener("click", () => {
   const target = getStorageTarget(state.activeStorageId);
@@ -1964,6 +2055,31 @@ els.mediaDownloadBtn.addEventListener("click", async () => {
     setStatusLog(`Download failed: ${err}`);
     els.mediaDownloadBtn.textContent = "Download";
     els.mediaDownloadBtn.disabled = false;
+  }
+});
+
+els.macModelRefreshBtn?.addEventListener("click", loadMacBookModels);
+els.macModelSelect?.addEventListener("change", async (e) => {
+  const model = e.target.value;
+  if (!model) return;
+  els.macModelSelect.disabled = true;
+  els.aiActiveModel.textContent = `Starting ${model}...`;
+  setStatusLog(`Starting ${model} on MacBook Air...`);
+  try {
+    const res = await invoke("macbook_start_ai", { model });
+    setStatusLog(res.message);
+    if (res.ok) {
+      state.activeMacModel = model;
+      await loadMacBookModels();
+      setTimeout(() => {
+        pingMesh();
+        mountLlamaChat();
+      }, 2000);
+    }
+  } catch (err) {
+    setStatusLog(`Model switch error: ${err}`);
+  } finally {
+    els.macModelSelect.disabled = false;
   }
 });
 

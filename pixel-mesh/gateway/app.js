@@ -5,6 +5,18 @@ let currentPath = "";
 let locationName = "windows";
 let navigation = 0;
 let folderEntries = [];
+let selectedItems = new Set();
+let selectMode = false;
+let gridMode = false;
+let previewMedia = [];
+let previewAt = 0;
+
+const isImg = n => /\.(jpg|jpeg|png|webp|gif|bmp|svg)$/i.test(n || "");
+const isVid = n => /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(n || "");
+const isAud = n => /\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(n || "");
+const isPdf = n => /\.pdf$/i.test(n || "");
+const isTxt = n => /\.(txt|md|json|log|csv|py|js|ts|rs|html|css|xml|yaml|yml|sh|bat|ps1|ini|conf)$/i.test(n || "");
+const isMedia = n => isImg(n) || isVid(n) || isAud(n);
 function view(name) {
   navigation++;
   for (const id of ["home", "files", "chat"]) get(id).hidden = id !== name;
@@ -55,6 +67,9 @@ async function files(path) {
   get("phone-trash").hidden = !phone;
   get("file-search").value = "";
   folderEntries = data.entries;
+  selectedItems.clear();
+  selectMode = false;
+  updateBatchBar();
   get("phone-overview").hidden = !phone || Boolean(currentPath) || !(data.stats?.disk || data.stats?.ram);
   get("phone-free").textContent = data.stats?.disk ? `${data.stats.disk.free.toFixed(1)} GB free` : "Unavailable";
   get("phone-capacity").textContent = data.stats?.disk ? `${data.stats.disk.used.toFixed(1)} GB used · ${data.stats.disk.total.toFixed(1)} GB total` : "";
@@ -74,27 +89,147 @@ async function files(path) {
   quick.hidden = !quick.childElementCount;
   renderFiles();
 }
+function updateBatchBar() {
+  get("batch-bar").hidden = !selectMode && selectedItems.size === 0;
+  get("batch-count").textContent = `${selectedItems.size} selected`;
+  get("select-all").textContent = folderEntries.length && selectedItems.size === folderEntries.length ? "Deselect" : "Select All";
+}
+function openPreview(target) {
+  previewMedia = folderEntries.filter(e => !e.folder);
+  previewAt = Math.max(0, previewMedia.findIndex(e => join(currentPath, e.name) === target));
+  renderPreview();
+  get("media-preview").showModal();
+}
+function renderPreview() {
+  const entry = previewMedia[previewAt];
+  if (!entry) return;
+  const target = join(currentPath, entry.name);
+  const previewUrl = storageRef("preview", target);
+  get("media-name").textContent = entry.name;
+  get("media-prev").disabled = previewAt <= 0;
+  get("media-next").disabled = previewAt >= previewMedia.length - 1;
+  get("media-dl").href = storageRef("download", target);
+  get("media-dl").onclick = () => status(`Downloading ${entry.name} to your Downloads folder...`);
+  const stage = get("media-stage");
+  stage.replaceChildren();
+  if (isVid(entry.name)) {
+    const v = document.createElement("video");
+    v.controls = true; v.autoplay = true; v.playsInline = true; v.preload = "metadata"; v.src = previewUrl;
+    stage.append(v);
+  } else if (isAud(entry.name)) {
+    const a = document.createElement("audio");
+    a.controls = true; a.autoplay = true; a.src = previewUrl;
+    stage.append(a);
+  } else if (isImg(entry.name)) {
+    const img = document.createElement("img");
+    img.src = previewUrl; img.alt = entry.name;
+    stage.append(img);
+  } else if (isPdf(entry.name)) {
+    const f = document.createElement("iframe");
+    f.src = previewUrl; f.style.cssText = "width:100%;height:65vh;border:0;background:#111;";
+    stage.append(f);
+  } else if (isTxt(entry.name)) {
+    const pre = document.createElement("pre");
+    pre.style.cssText = "width:100%;max-height:65vh;overflow:auto;padding:12px;margin:0;font-size:12px;color:#ecece9;white-space:pre-wrap;";
+    pre.textContent = "Loading preview...";
+    stage.append(pre);
+    fetch(previewUrl).then(r => r.text()).then(t => { pre.textContent = t.slice(0, 60000); }).catch(() => { pre.textContent = "Preview unavailable."; });
+  } else {
+    const info = document.createElement("div");
+    info.style.cssText = "padding:24px;text-align:center;color:#bfc0bc;font-size:13px;";
+    info.textContent = `${entry.name} (${entry.size || "File"}) — Tap Download above to save.`;
+    stage.append(info);
+  }
+}
 function renderFiles() {
   const query = get("file-search").value.trim().toLowerCase();
   const visible = folderEntries.filter(entry => entry.name.toLowerCase().includes(query));
-  get("entries").replaceChildren(...visible.map(entry => {
+  const listEl = get("entries");
+  listEl.classList.toggle("grid", gridMode);
+  updateBatchBar();
+  listEl.replaceChildren(...visible.map(entry => {
     const row = document.createElement("li");
-    const item = document.createElement(entry.folder ? "button" : "a");
     const target = join(currentPath, entry.name);
-    item.className = entry.folder ? "entry folder" : "entry file";
+    const checked = selectedItems.has(target);
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = `${entry.folder ? "entry folder" : "entry file"}${checked ? " selected" : ""}`;
+    if (gridMode) {
+      const box = document.createElement("div");
+      box.className = "thumb-box";
+      if (!entry.folder && isImg(entry.name)) {
+        const img = document.createElement("img");
+        img.loading = "lazy"; img.src = storageRef("preview", target); img.alt = entry.name;
+        box.append(img);
+      } else {
+        box.textContent = entry.folder ? "Folder" : isVid(entry.name) ? "Video" : isAud(entry.name) ? "Audio" : "File";
+      }
+      item.append(box);
+    }
     const name = document.createElement("span");
-    name.textContent = entry.name;
+    name.textContent = (checked ? "✓ " : "") + entry.name;
     const meta = document.createElement("small");
-    meta.textContent = entry.folder ? "Folder ›" : (entry.size || "Download");
+    meta.textContent = entry.folder ? "Folder ›" : (isVid(entry.name) ? "Play" : isAud(entry.name) ? "Listen" : isImg(entry.name) ? "View" : (entry.size || "Preview"));
     item.append(name, meta);
-    if (entry.folder) item.onclick = task(item, () => files(target));
-    else item.href = storageRef("download", target);
+
+    let holdTimer = null;
+    let held = false;
+    item.addEventListener("pointerdown", () => {
+      held = false;
+      holdTimer = setTimeout(() => {
+        held = true; selectMode = true;
+        if (selectedItems.has(target)) selectedItems.delete(target); else selectedItems.add(target);
+        renderFiles();
+      }, 450);
+    });
+    const clearHold = () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
+    item.addEventListener("pointerup", clearHold);
+    item.addEventListener("pointerleave", clearHold);
+    item.addEventListener("pointercancel", clearHold);
+
+    item.onclick = () => {
+      if (held) { held = false; return; }
+      if (selectMode) {
+        if (selectedItems.has(target)) selectedItems.delete(target); else selectedItems.add(target);
+        if (selectedItems.size === 0) selectMode = false;
+        renderFiles();
+        return;
+      }
+      if (entry.folder) task(item, () => files(target))();
+      else openPreview(target);
+    };
     row.append(item);
     return row;
   }));
   get("empty-list").hidden = visible.length > 0;
   get("empty-list").textContent = query ? "No matching items." : "This folder is empty.";
 }
+get("select-all").onclick = () => {
+  if (folderEntries.length && selectedItems.size === folderEntries.length) {
+    selectedItems.clear(); selectMode = false;
+  } else {
+    selectMode = true;
+    folderEntries.forEach(e => selectedItems.add(join(currentPath, e.name)));
+  }
+  renderFiles();
+};
+get("view-grid").onclick = () => {
+  gridMode = !gridMode;
+  get("view-grid").textContent = gridMode ? "List" : "Grid";
+  renderFiles();
+};
+get("batch-clear").onclick = () => { selectedItems.clear(); selectMode = false; renderFiles(); };
+get("batch-download").onclick = () => {
+  const targets = [...selectedItems];
+  targets.forEach((t, i) => setTimeout(() => {
+    const a = document.createElement("a");
+    a.href = storageRef("download", t); a.download = t.split("/").at(-1);
+    document.body.append(a); a.click(); a.remove();
+  }, i * 350));
+};
+get("media-close").onclick = () => { get("media-stage").replaceChildren(); get("media-preview").close(); };
+get("media-prev").onclick = () => { if (previewAt > 0) { previewAt--; renderPreview(); } };
+get("media-next").onclick = () => { if (previewAt < previewMedia.length - 1) { previewAt++; renderPreview(); } };
 get("file-search").oninput = renderFiles;
 function openRequestedView() {
   const view = new URLSearchParams(location.search).get("view");

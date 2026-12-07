@@ -653,7 +653,18 @@ async fn start_msi_server() -> Result<MsiControlResult, String> { msi_control("s
 async fn stop_msi_server() -> Result<MsiControlResult, String> { msi_control("stop").await }
 
 #[tauri::command]
-async fn msi_server_state() -> Result<MsiControlResult, String> { msi_control("status").await }
+async fn msi_server_state(state: State<'_, AppState>) -> Result<MsiControlResult, String> {
+    if let Ok(resp) = state.health_client.get("http://127.0.0.1:8080/health").send().await {
+        if resp.status().is_success() {
+            return Ok(MsiControlResult {
+                ok: true,
+                state: "ready".to_string(),
+                message: "MSI Qwen3.5-9B is online.".to_string(),
+            });
+        }
+    }
+    msi_control("status").await
+}
 
 fn join_remote_path(current_path: &str, name: &str) -> String {
     let base = current_path.trim_matches('/');
@@ -1807,18 +1818,40 @@ async fn macbook_vault() -> Result<ServerActionResult, String> {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MacBookModelInfo {
+    pub name: String,
+    pub size: String,
+    pub active: bool,
+}
+
 #[tauri::command]
-async fn macbook_models() -> Result<Vec<String>, String> {
-    let raw = run_macbook_ssh("~/mesh_controller_backend.sh models".to_string()).await?;
-    if let Ok(arr) = serde_json::from_str::<Vec<String>>(&raw) {
-        return Ok(arr.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
+async fn macbook_models() -> Result<Vec<MacBookModelInfo>, String> {
+    let raw = run_macbook_ssh("~/MeshNode/bin/mesh ai list".to_string()).await?;
+    let mut models = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let active = trimmed.starts_with("[*ACTIVE*]");
+        let rest = trimmed
+            .trim_start_matches("[*ACTIVE*]")
+            .trim_start_matches("[ ]")
+            .trim();
+        let left = rest.split("->").next().unwrap_or(rest).trim();
+        let (name, size) = if let Some((n, sz)) = left.split_once('(') {
+            (
+                n.trim().to_string(),
+                sz.trim_end_matches(')').trim().to_string(),
+            )
+        } else {
+            (left.to_string(), String::new())
+        };
+        if !name.is_empty() {
+            models.push(MacBookModelInfo { name, size, active });
+        }
     }
-    let models: Vec<String> = raw
-        .lines()
-        .flat_map(|l| l.split(','))
-        .map(|s| s.trim().trim_start_matches('-').trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
     Ok(models)
 }
 
@@ -1832,7 +1865,7 @@ async fn macbook_start_ai(model: String) -> Result<ServerActionResult, String> {
     {
         return Err("Invalid model name.".to_string());
     }
-    let cmd = format!("~/mesh_controller_backend.sh ai {clean}");
+    let cmd = format!("~/MeshNode/bin/mesh ai start {clean}");
     match run_macbook_ssh(cmd).await {
         Ok(out) => Ok(ServerActionResult {
             ok: true,
@@ -2160,6 +2193,26 @@ fn get_media_proxy_port(state: State<'_, AppState>) -> u16 {
     state.media_proxy_port.load(Ordering::Relaxed)
 }
 
+#[tauri::command]
+fn reveal_in_explorer(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let p = Path::new(&path);
+        if p.exists() {
+            Command::new("explorer.exe")
+                .args(["/select,", &path])
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        } else if let Some(parent) = p.parent() {
+            Command::new("explorer.exe")
+                .arg(parent)
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn start_media_proxy(
     client: reqwest::Client,
     auth_map: Arc<RwLock<HashMap<String, (String, String)>>>,
@@ -2323,6 +2376,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_media_proxy_port,
+            reveal_in_explorer,
             ai_hardware_stats,
             llama_chat_ready,
             samsung_live_stats,

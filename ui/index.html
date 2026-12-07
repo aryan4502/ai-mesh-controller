@@ -191,7 +191,10 @@
         <div class="glass-card transfer-card hidden" id="transfer-card">
           <div class="transfer-top" role="status">
             <span class="transfer-label mono" id="transfer-label">Transferring...</span>
-            <span class="transfer-speed mono" id="transfer-speed">0 KB/s</span>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="transfer-speed mono" id="transfer-speed">0 KB/s</span>
+              <button type="button" class="btn btn-primary btn-xs hidden" id="transfer-open-btn">Open in File Manager</button>
+            </div>
           </div>
           <div class="transfer-bar-track" role="progressbar" aria-label="File transfer" aria-valuemin="0" aria-valuemax="100">
             <div class="transfer-bar-fill" id="transfer-bar-fill"></div>
@@ -210,19 +213,21 @@
           <div><span>GPU</span><strong id="live-gpu">—</strong></div>
           <div><span id="live-temp-label">Temperature</span><strong id="live-temp">—</strong></div>
         </section>
-        <section class="glass-card ai-control-bar" id="macbook-ai-bar" hidden>
+        <section class="glass-card ai-control-bar" id="macbook-ai-bar">
           <div class="ai-control-left">
             <button type="button" class="btn btn-ghost btn-xs" id="toggle-llama-sidebar-btn" title="Reload Llama Chat">Reload Chat</button>
             <div>
               <div class="stat-label" id="ai-bar-title">MacBook AI Mode (:8080)</div>
               <div class="ai-active-row">
                 <span class="led" id="ai-active-led" aria-hidden="true"></span>
-                <span class="ai-active-name mono" id="ai-active-model">Switching to ai-only...</span>
+                <span class="ai-active-name mono" id="ai-active-model">Checking...</span>
               </div>
             </div>
           </div>
 
           <div class="ai-control-right">
+            <select id="mac-model-select" class="profile-select mono" aria-label="MacBook AI Model"></select>
+            <button type="button" class="btn btn-subtle btn-xs" id="mac-model-refresh-btn" title="Refresh MacBook models">Models ↻</button>
             <span class="pill mono" id="ai-endpoint-pill">http://100.126.122.104:8080</span>
             <button type="button" class="btn btn-primary btn-xs" id="llama-settings-btn">⚙ Settings</button>
             <button type="button" class="btn btn-stop btn-xs" id="ai-stop-btn">Stop AI</button>
@@ -269,7 +274,8 @@
 
       <footer class="status-bar" id="status-footer">
         <span class="mono status-text" id="status-log" role="status" aria-live="polite">Ready.</span>
-        <div class="footer-right">
+        <div class="footer-right" style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="btn btn-subtle btn-xs hidden" id="status-open-file-btn">Open in File Manager</button>
           <button type="button" class="btn btn-ghost btn-xs" id="toggle-debug-btn">Debug</button>
         </div>
       </footer>
