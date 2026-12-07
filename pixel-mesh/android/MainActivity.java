@@ -43,7 +43,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String DASHBOARD_ORIGIN = "https://mesh.local/";
+    private static final String DASHBOARD_ORIGIN = "http://mesh.local/";
     private static final String MAC = "100.126.122.104";
     private static final String SAMSUNG = "100.94.14.87";
     private static final String WINDOWS = "100.101.38.17";
@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
 
     private static boolean allowed(Uri uri) {
         if (uri == null) return false;
-        if ("https".equals(uri.getScheme()) && "mesh.local".equals(uri.getHost())) return true;
+        if ("http".equals(uri.getScheme()) && "mesh.local".equals(uri.getHost())) return true;
         if (!"http".equals(uri.getScheme()) || uri.getUserInfo() != null) return false;
         String host = uri.getHost();
         if (host == null) return false;
