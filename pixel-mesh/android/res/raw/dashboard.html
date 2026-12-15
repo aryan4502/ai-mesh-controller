@@ -171,8 +171,6 @@
   <div class="modal-body" id="dialogBody"></div>
 </div>
 
-<!--JSQR_INLINE-->
-
 <script>
 const DEFAULT_CFG = { winIp: '', macIp: '', samsungIp: '', vaultAuth: '', pairCode: '', paired: false };
 function loadBridgeConfig() {
@@ -222,9 +220,6 @@ let state = {
   vaultAuth: cfg.vaultAuth || localStorage.getItem('pm_vault_auth') || ''
 };
 
-let activeCamStream = null;
-let activeScanTimer = null;
-
 if (state.vaultAuth && window.MeshBridge) {
   try { MeshBridge.setVaultAuth(state.vaultAuth); } catch (_) {}
 }
@@ -254,25 +249,8 @@ window.__meshUploadProgress = function(name, done, total) {
   fill.style.width = pct + '%';
 };
 
-window.__meshOnQrPhoto = function(dataUrl) {
-  const img = new Image();
-  img.onload = async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width;
-    canvas.height = img.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0);
-    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    if (typeof window.jsQR === 'function') {
-      const code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
-      if (code && code.data) {
-        await applyQrPairingPayload(code.data);
-        return;
-      }
-    }
-    setStatus('Could not find a QR code in that photo. Try moving closer or Paste Payload.');
-  };
-  img.src = dataUrl;
+window.__meshOnQrScanned = function(rawText) {
+  applyQrPairingPayload(rawText);
 };
 
 function setStatus(msg) {
@@ -429,8 +407,8 @@ function render() {
           <div class="onboard-actions">
             <button class="btn-primary btn-lg" onclick="openQrScanner()">Scan QR Code</button>
             <div class="onboard-row">
-              <button onclick="MeshBridge && MeshBridge.captureQrPhoto && MeshBridge.captureQrPhoto()">Take Photo</button>
-              <button onclick="openSettingsModal()">Manual Setup</button>
+              <button onclick="openQuickPinModal()">Connect with PIN</button>
+              <button onclick="openSettingsModal()">Manual IPs</button>
             </div>
           </div>
         </section>
@@ -963,15 +941,7 @@ function showDialog(html) {
   document.getElementById('dialogBody').innerHTML = html;
   document.getElementById('dialogModal').classList.add('open');
 }
-function stopQrCamera() {
-  if (activeScanTimer) { clearInterval(activeScanTimer); activeScanTimer = null; }
-  if (activeCamStream) {
-    activeCamStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
-    activeCamStream = null;
-  }
-}
 function closeDialog() {
-  stopQrCamera();
   document.getElementById('dialogModal').classList.remove('open');
   document.getElementById('dialogBody').innerHTML = '';
 }
@@ -1042,113 +1012,113 @@ async function uploadFile() {
 }
 
 async function applyQrPairingPayload(rawText) {
-  let payload;
-  try {
-    payload = JSON.parse(String(rawText || '').trim());
-  } catch (_) {
-    setStatus('Invalid QR data.');
-    return false;
+  const txt = String(rawText || '').trim();
+  let winIp = '';
+  let pairCode = '';
+  let macIp = '';
+  let samsungIp = '';
+  let macUser = '';
+  let macPass = '';
+
+  if (txt.startsWith('M|')) {
+    const parts = txt.split('|');
+    winIp = (parts[1] || '').trim();
+    pairCode = (parts[3] || '').trim();
+  } else {
+    try {
+      const payload = JSON.parse(txt);
+      winIp = String(payload.w || '').trim();
+      macIp = String(payload.m || '').trim();
+      samsungIp = String(payload.s || '').trim();
+      pairCode = String(payload.c || '').trim();
+      macUser = String(payload.u || '').trim();
+      macPass = String(payload.k || '').trim();
+    } catch (_) {
+      setStatus('Unrecognized QR code.');
+      return false;
+    }
   }
-  if (payload.w) cfg.winIp = String(payload.w).trim();
-  if (payload.m) cfg.macIp = String(payload.m).trim();
-  if (payload.s) cfg.samsungIp = String(payload.s).trim();
-  if (payload.c) cfg.pairCode = String(payload.c).trim();
-  if (payload.u || payload.k) {
-    const tok = 'Basic ' + btoa(unescape(encodeURIComponent((payload.u || 'aryan') + ':' + (payload.k || ''))));
+
+  if (winIp) cfg.winIp = winIp;
+  if (pairCode) cfg.pairCode = pairCode;
+  if (macIp) cfg.macIp = macIp;
+  if (samsungIp) cfg.samsungIp = samsungIp;
+  if (macUser || macPass) {
+    const tok = 'Basic ' + btoa(unescape(encodeURIComponent((macUser || 'aryan') + ':' + macPass)));
     cfg.vaultAuth = tok;
     state.vaultAuth = tok;
     localStorage.setItem('pm_vault_auth', tok);
   }
+
   cfg.paired = true;
   localStorage.setItem('pm_cfg', JSON.stringify(cfg));
   if (window.MeshBridge && typeof MeshBridge.saveConfig === 'function') {
     MeshBridge.saveConfig(JSON.stringify(cfg));
   }
   closeDialog();
+  setStatus('Pairing with laptop…');
+
   if (cfg.winIp && cfg.pairCode) {
-    await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', `http://${cfg.winIp}:8791/api/pair`, '', JSON.stringify({ code: cfg.pairCode }), 'application/json'));
+    const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', `http://${cfg.winIp}:8791/api/pair`, '', JSON.stringify({ code: cfg.pairCode }), 'application/json'));
+    if (res && res.ok && res.body) {
+      try {
+        const info = JSON.parse(res.body);
+        if (info.mac_ip) cfg.macIp = info.mac_ip;
+        if (info.samsung_ip) cfg.samsungIp = info.samsung_ip;
+        if (info.mac_user || info.mac_pass) {
+          const tok = 'Basic ' + btoa(unescape(encodeURIComponent((info.mac_user || 'aryan') + ':' + (info.mac_pass || ''))));
+          cfg.vaultAuth = tok;
+          state.vaultAuth = tok;
+          localStorage.setItem('pm_vault_auth', tok);
+        }
+        localStorage.setItem('pm_cfg', JSON.stringify(cfg));
+        if (window.MeshBridge && typeof MeshBridge.saveConfig === 'function') {
+          MeshBridge.saveConfig(JSON.stringify(cfg));
+        }
+      } catch (_) {}
+    } else if (res && res.code === 401) {
+      setStatus('Incorrect PIN. Check Quick PIN on Windows app.');
+    }
   }
+
   state.dirCache = {};
   state.view = 'home';
   render();
-  setStatus('Connected! Checking devices...');
+  setStatus('Checking devices...');
   probeAll();
   return true;
 }
 
-async function openQrScanner() {
+function openQrScanner() {
+  if (window.MeshBridge && typeof MeshBridge.scanQr === 'function') {
+    MeshBridge.scanQr();
+  } else {
+    openQuickPinModal();
+  }
+}
+
+function openQuickPinModal() {
   showDialog(`
     <div class="dialog-box">
-      <h3 style="margin:0;">Scan QR on Windows App</h3>
-      <div class="qr-cam-box">
-        <video id="qrVideo" autoplay playsinline muted></video>
-        <div class="qr-frame" id="qrFrame"></div>
-        <div class="qr-cam-placeholder" id="qrCamPlaceholder">Starting rear camera…</div>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <button style="flex:1;" onclick="MeshBridge && MeshBridge.captureQrPhoto && MeshBridge.captureQrPhoto()">Take Photo</button>
-        <button style="flex:1;" onclick="MeshBridge && MeshBridge.pickQrImage && MeshBridge.pickQrImage()">QR Image</button>
-      </div>
-      <input id="qrManualInput" placeholder="Or paste Pair Payload from Windows">
+      <h3 style="margin:0;">Connect with IP &amp; PIN</h3>
+      <label>MSI IP (shown on Windows QR window)
+        <input id="qpIp" value="${esc(cfg.winIp)}" placeholder="100.116.73.47">
+      </label>
+      <label>Quick PIN (6 digits)
+        <input id="qpPin" inputmode="numeric" placeholder="e.g. 482913">
+      </label>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button onclick="closeDialog()">Cancel</button>
-        <button class="btn-primary" id="qrManualBtn">Connect</button>
+        <button class="btn-primary" id="qpConnectBtn">Connect</button>
       </div>
     </div>
   `);
-  document.getElementById('qrManualBtn').onclick = () => {
-    const val = document.getElementById('qrManualInput').value.trim();
-    if (val) applyQrPairingPayload(val);
+  document.getElementById('qpConnectBtn').onclick = () => {
+    const ip = document.getElementById('qpIp').value.trim();
+    const pin = document.getElementById('qpPin').value.trim();
+    if (!ip || !pin) { setStatus('Enter both IP and PIN.'); return; }
+    applyQrPairingPayload(`M|${ip}|8791|${pin}`);
   };
-
-  const phEl = document.getElementById('qrCamPlaceholder');
-  const video = document.getElementById('qrVideo');
-  const frame = document.getElementById('qrFrame');
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    phEl.textContent = 'Live camera blocked in WebView. Tap "Take Photo" above or paste Pair Payload below.';
-    return;
-  }
-  try {
-    activeCamStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false
-    });
-    video.srcObject = activeCamStream;
-    video.onplaying = () => {
-      video.classList.add('live');
-      frame.classList.add('live');
-      phEl.style.display = 'none';
-    };
-    await video.play();
-
-    const scanCanvas = document.createElement('canvas');
-    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
-    let busy = false;
-    activeScanTimer = setInterval(async () => {
-      if (busy || !video || video.readyState < 2 || !video.videoWidth) return;
-      busy = true;
-      try {
-        const w = Math.min(720, video.videoWidth);
-        const h = Math.round((w / video.videoWidth) * video.videoHeight);
-        scanCanvas.width = w;
-        scanCanvas.height = h;
-        scanCtx.drawImage(video, 0, 0, w, h);
-        const imgData = scanCtx.getImageData(0, 0, w, h);
-        if (typeof window.jsQR === 'function') {
-          const code = window.jsQR(imgData.data, w, h, { inversionAttempts: 'dontInvert' });
-          if (code && code.data) {
-            await applyQrPairingPayload(code.data);
-            return;
-          }
-        }
-      } catch (_) {
-      } finally {
-        busy = false;
-      }
-    }, 180);
-  } catch (err) {
-    phEl.textContent = 'Allow Camera permission or tap "Take Photo" above to scan the QR code.';
-  }
 }
 
 function openSettingsModal() {

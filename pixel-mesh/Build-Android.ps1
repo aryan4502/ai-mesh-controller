@@ -28,11 +28,16 @@ if (!(Test-Path -LiteralPath $keyFile)) {
 Assert-Exit
 & "$tools\aapt2.exe" link -I $jar --manifest "$source\AndroidManifest.xml" -o "$work\unsigned.apk" "$work\resources.zip"
 Assert-Exit
-& javac --release 8 -classpath $jar -d "$work\classes" "$source\MainActivity.java"
+$zxing = Join-Path $source 'libs\zxing-core.jar'
+$cp = if (Test-Path -LiteralPath $zxing) { "$jar;$zxing" } else { $jar }
+$javaFiles = @(Get-ChildItem -LiteralPath $source -Filter '*.java' | Select-Object -ExpandProperty FullName)
+& javac --release 8 -classpath $cp -d "$work\classes" @javaFiles
 Assert-Exit
 & jar cf "$work\classes.jar" -C "$work\classes" .
 Assert-Exit
-& "$tools\d8.bat" --min-api 26 --lib $jar --output $work "$work\classes.jar"
+$dexInputs = @("$work\classes.jar")
+if (Test-Path -LiteralPath $zxing) { $dexInputs += $zxing }
+& "$tools\d8.bat" --min-api 26 --lib $jar --output $work @dexInputs
 Assert-Exit
 Push-Location $work
 try { & jar uf unsigned.apk classes.dex; Assert-Exit }

@@ -335,10 +335,10 @@ async function openQrModal() {
     const info = await invoke("get_qr_pairing_info");
     state.lastQrPayload = info.qr_payload;
     if (typeof window.renderQrSvg === "function") {
-      els.qrSvgWrap.innerHTML = window.renderQrSvg(info.qr_payload, 224);
+      els.qrSvgWrap.innerHTML = window.renderQrSvg(info.qr_payload, 280);
     }
-    const winLine = info.win_ip ? `MSI PC: ${info.win_ip}:${info.port}` : "MSI PC: Tailscale disconnected";
-    els.qrMetaText.textContent = `${winLine} · Mac: ${info.mac_ip} · Samsung: ${info.samsung_ip} · Code: ${info.pair_code}`;
+    const winLine = info.win_ip ? `MSI IP: ${info.win_ip}` : "Tailscale offline";
+    els.qrMetaText.textContent = `${winLine} · Quick PIN: ${info.pair_code}`;
   } catch (err) {
     els.qrSvgWrap.innerHTML = `<div style="padding:24px;color:#991b1b;font-size:13px;">Could not generate QR</div>`;
     els.qrMetaText.textContent = String(err);

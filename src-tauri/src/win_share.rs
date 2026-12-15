@@ -13,6 +13,7 @@ use crate::{infer_media_mime, percent_decode_basic, query_param, StorageInfo};
 
 #[derive(Clone)]
 struct WinShareState {
+    app: AppHandle,
     roots: Arc<BTreeMap<String, PathBuf>>,
     pair_code: Arc<String>,
     session_token: Arc<String>,
@@ -326,7 +327,33 @@ async fn handle_conn(mut socket: TcpStream, peer_ip: IpAddr, state: WinShareStat
             "Set-Cookie: mesh={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000\r\n",
             state.session_token
         );
-        write_json(&mut socket, 200, "OK", &cookie, serde_json::json!({ "ok": true })).await;
+        let cfg = crate::load_nodes_inner(&state.app).unwrap_or_else(|_| crate::default_mesh_config());
+        let mac_t = cfg.storage_targets.iter().find(|t| t.id == "macbook-vault");
+        let sam_t = cfg.storage_targets.iter().find(|t| t.id == "samsung-storage");
+        let host_of = |url: &str, fb: &str| {
+            reqwest::Url::parse(url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_else(|| fb.to_string())
+        };
+        let mac_ip = mac_t.map(|t| host_of(&t.base_url, "100.126.122.104")).unwrap_or_else(|| "100.126.122.104".to_string());
+        let mac_user = mac_t.and_then(|t| t.username.clone()).unwrap_or_default();
+        let mac_pass = mac_t.and_then(|t| t.password.clone()).unwrap_or_default();
+        let samsung_ip = sam_t.map(|t| host_of(&t.base_url, "100.94.14.87")).unwrap_or_else(|| "100.94.14.87".to_string());
+        write_json(
+            &mut socket,
+            200,
+            "OK",
+            &cookie,
+            serde_json::json!({
+                "ok": true,
+                "mac_ip": mac_ip,
+                "mac_user": mac_user,
+                "mac_pass": mac_pass,
+                "samsung_ip": samsung_ip,
+            }),
+        )
+        .await;
         return;
     }
 
@@ -670,6 +697,7 @@ pub fn start_windows_storage_server(app: AppHandle, pair_code: String) {
         .unwrap_or(1);
     let session_token = format!("{:032x}", nanos ^ ((std::process::id() as u128) << 64));
     let state = WinShareState {
+        app,
         roots,
         pair_code: Arc::new(pair_code),
         session_token: Arc::new(session_token),

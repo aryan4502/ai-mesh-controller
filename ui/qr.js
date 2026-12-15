@@ -316,10 +316,10 @@
     return bestGrid;
   }
 
-  global.renderQrSvg = function (text, pxSize = 216) {
+  global.renderQrSvg = function (text, pxSize = 280) {
     const matrix = encodeQRMatrix(text);
     const n = matrix.length;
-    const quiet = 2;
+    const quiet = 3;
     const total = n + quiet * 2;
     let paths = "";
     for (let r = 0; r < n; r++) {
@@ -329,6 +329,6 @@
         }
       }
     }
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxSize}" height="${pxSize}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#ffffff"/><path d="${paths}" fill="#111214"/></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxSize}" height="${pxSize}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#ffffff"/><path d="${paths}" fill="#000000"/></svg>`;
   };
 })(window);

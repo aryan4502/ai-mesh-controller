@@ -63,14 +63,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
-    private static final String DASHBOARD_ORIGIN = "https://mesh.local/";
+    private static final String DASHBOARD_ORIGIN = "http://mesh.local/";
     private static final String PREFS = "pixel_mesh_prefs";
     private static final String DEFAULT_MAC = "100.126.122.104";
     private static final String DEFAULT_SAMSUNG = "100.94.14.87";
     private static final String DEFAULT_WINDOWS = "100.116.73.47";
     private static final int REQ_CAMERA_PERM = 99;
-    private static final int REQ_QR_PHOTO = 43;
-    private static final int REQ_QR_PICK = 44;
+    private static final int REQ_QR_SCAN = 45;
 
     private volatile String macIp = DEFAULT_MAC;
     private volatile String samsungIp = DEFAULT_SAMSUNG;
@@ -401,24 +400,13 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == REQ_QR_PHOTO) {
-            if (result == RESULT_OK && data != null && data.getExtras() != null) {
-                Object extra = data.getExtras().get("data");
-                if (extra instanceof Bitmap) {
-                    sendBitmapToQr((Bitmap) extra);
+        if (request == REQ_QR_SCAN) {
+            if (result == RESULT_OK && data != null) {
+                String qr = data.getStringExtra("qr");
+                if (qr != null && !qr.isEmpty()) {
+                    final String js = "window.__meshOnQrScanned && window.__meshOnQrScanned(" + JSONObject.quote(qr) + ");";
+                    runOnUiThread(() -> browser.evaluateJavascript(js, null));
                 }
-            }
-            return;
-        }
-        if (request == REQ_QR_PICK) {
-            if (result == RESULT_OK && data != null && data.getData() != null) {
-                final Uri imgUri = data.getData();
-                executor.execute(() -> {
-                    try (InputStream in = getContentResolver().openInputStream(imgUri)) {
-                        Bitmap bmp = BitmapFactory.decodeStream(in);
-                        if (bmp != null) sendBitmapToQr(bmp);
-                    } catch (Exception ignored) {}
-                });
             }
             return;
         }
@@ -919,29 +907,8 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void captureQrPhoto() {
-            runOnUiThread(() -> {
-                try {
-                    Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-                    startActivityForResult(intent, REQ_QR_PHOTO);
-                } catch (Exception e) {
-                    pickQrImage();
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void pickQrImage() {
-            runOnUiThread(() -> {
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.setType("image/*");
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                try {
-                    startActivityForResult(Intent.createChooser(intent, "Select QR Image"), REQ_QR_PICK);
-                } catch (Exception e) {
-                    Toast.makeText(MainActivity.this, "No gallery app available", Toast.LENGTH_SHORT).show();
-                }
-            });
+        public void scanQr() {
+            runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, QrScannerActivity.class), REQ_QR_SCAN));
         }
 
         @JavascriptInterface

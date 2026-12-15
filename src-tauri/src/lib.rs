@@ -383,7 +383,7 @@ fn default_storage_targets() -> Vec<StorageTarget> {
     ]
 }
 
-fn default_mesh_config() -> MeshConfig {
+pub(crate) fn default_mesh_config() -> MeshConfig {
     MeshConfig {
         nodes: vec![
             MeshNode {
@@ -497,7 +497,7 @@ async fn seed_auth_map(state: &AppState, targets: &[StorageTarget]) {
     }
 }
 
-fn load_nodes_inner(app: &AppHandle) -> Result<MeshConfig, String> {
+pub(crate) fn load_nodes_inner(app: &AppHandle) -> Result<MeshConfig, String> {
     let path = resolve_nodes_path(app)?;
     if path.exists() {
         let raw = fs::read_to_string(&path)
@@ -1348,26 +1348,22 @@ fn ensure_gateway_pairing_code() -> String {
         .unwrap_or_else(std::env::temp_dir)
         .join("PixelMeshGateway");
     let _ = fs::create_dir_all(&dir);
-    let code_file = dir.join("pairing-code");
-    if let Ok(existing) = fs::read_to_string(&code_file) {
+    let pin_file = dir.join("pairing-pin");
+    if let Ok(existing) = fs::read_to_string(&pin_file) {
         let trimmed = existing.trim().to_string();
-        if trimmed.len() >= 32 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+        if trimmed.len() == 6 && trimmed.chars().all(|c| c.is_ascii_digit()) {
             return trimmed;
         }
     }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .unwrap_or(1);
     let pid = std::process::id() as u128;
-    let mut mixed = nanos ^ (pid << 64) ^ 0x9e37_79b9_7f4a_7c15_u128;
-    let mut code = String::with_capacity(32);
-    for _ in 0..32 {
-        mixed = mixed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        let nibble = ((mixed >> 60) & 0x0f) as u8;
-        code.push(char::from_digit(nibble as u32, 16).unwrap_or('0'));
-    }
-    let _ = fs::write(&code_file, &code);
+    let mixed = nanos ^ (pid << 32) ^ 0x9e37_79b9_7f4a_7c15_u128;
+    let pin = 100_000 + (mixed % 900_000) as u32;
+    let code = pin.to_string();
+    let _ = fs::write(&pin_file, &code);
     code
 }
 
@@ -1409,16 +1405,7 @@ async fn get_qr_pairing_info(app: AppHandle) -> Result<QrPairingInfo, String> {
         let win_ip = detect_windows_tailscale_ip();
         let pair_code = ensure_gateway_pairing_code();
         let windows_storage = get_windows_disk_info();
-        let qr_payload = serde_json::json!({
-            "w": win_ip.clone().unwrap_or_default(),
-            "p": 8791,
-            "c": pair_code,
-            "m": mac_ip,
-            "s": samsung_ip,
-            "u": mac_user,
-            "k": mac_pass,
-        })
-        .to_string();
+        let qr_payload = format!("M|{}|8791|{pair_code}", win_ip.as_deref().unwrap_or(""));
         QrPairingInfo {
             win_ip,
             port: 8791,
