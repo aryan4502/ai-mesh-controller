@@ -84,8 +84,32 @@
 .device-card .device-name { font-size: clamp(15px, 1.7vw, 22px); }
 .device-card .pill { display: inline-block; padding: 0; margin-top: 4px; background: transparent; color: var(--desk-muted); }
 .device-card .device-desc, .device-card .device-meta-row { display: none; }
-.device-footer, .device-choices { grid-row: 2; align-self: end; margin: 0; }
-.device-footer .btn, .device-choices .btn { width: min(100%, 140px); }
+.device-storage-meter { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+.storage-meter-text { font-size: 11.5px; color: #c7c9ce; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.storage-meter-track { width: 100%; height: 5px; border-radius: 999px; background: #2c2e32; overflow: hidden; }
+.storage-meter-fill { height: 100%; width: 0%; border-radius: 999px; background: #22c55e; transition: width .25s ease; }
+.storage-meter-fill.warn { background: #f59e0b; }
+.storage-meter-fill.crit { background: #ef4444; }
+.device-footer, .device-choices { grid-row: 2; align-self: end; margin: 0; display: flex; align-items: center; gap: 8px; }
+.device-footer .btn-primary, .device-choices .btn-primary { width: min(100%, 140px); }
+.device-settings-btn { min-width: 36px !important; width: 36px !important; padding: 0 !important; font-size: 14px; }
+.gateway-strip {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px;
+  padding: 12px 16px; border-radius: 12px; border: 1px solid var(--desk-edge); background: var(--desk-panel);
+  margin-top: 2px;
+}
+.gateway-strip-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gateway-strip-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gateway-strip-title { font-size: 13.5px; font-weight: 600; color: #f3f3f3; }
+.gateway-strip-sub { font-size: 11.5px; color: var(--desk-muted); }
+.gateway-pair-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pair-code-pill {
+  padding: 5px 9px; border-radius: 7px; background: #121316; border: 1px solid #35373b;
+  font-size: 11.5px; color: #e2e8f0; letter-spacing: .04em; user-select: all;
+}
+.led.online { background: #22c55e !important; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16), 0 0 10px rgba(34, 197, 94, 0.75) !important; }
+.pill.pill-online { color: #4ade80 !important; }
+.file-list.drag-over { outline: 2px dashed #22c55e; outline-offset: -4px; background: rgba(34, 197, 94, 0.06) !important; }
 .server-grid { display: grid; gap: 0; grid-template-columns: 1fr; border-radius: 12px; border: 1px solid var(--desk-edge); background: var(--desk-panel); padding: 0 14px; }
 .home-view .server-grid .msi-strip, .home-view .server-grid .server-card {
   border: 0; border-radius: 0; background: transparent; padding: 14px 0; margin: 0;

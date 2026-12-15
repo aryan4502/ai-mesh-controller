@@ -11,13 +11,14 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const host = process.env.MESH_BIND || "100.101.38.17";
+const tailnet = Object.entries(networkInterfaces()).find(([name]) => /tailscale/i.test(name))?.[1] || [];
+const detectedTailscale = tailnet.find(address => address.family === "IPv4" && address.address.startsWith("100."))?.address;
+const host = process.env.MESH_BIND || detectedTailscale || "100.101.38.17";
 const pixel = process.env.MESH_PIXEL || "100.126.111.82";
 const port = 8791;
 const pairingCode = process.env.MESH_PAIRING_CODE;
 if (!/^[a-f0-9]{32,64}$/i.test(pairingCode || "")) throw Error("Start via Start-Pixel-Gateway.ps1.");
-const tailnet = Object.entries(networkInterfaces()).find(([name]) => /tailscale/i.test(name))?.[1] || [];
-if (host !== "127.0.0.1" && !tailnet.some(address => address.address === host)) {
+if (host !== "127.0.0.1" && host !== "0.0.0.0" && !tailnet.some(address => address.address === host)) {
   throw Error("The configured Windows Tailscale IP is not active.");
 }
 const authority = `${host}:${port}`;
@@ -332,9 +333,10 @@ http.createServer(async (req, res) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   try {
-    const remoteIp = req.socket.remoteAddress || "";
+    const remoteIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
     const isTailscaleOrLocal = remoteIp === pixel || remoteIp.startsWith("100.") || remoteIp === "127.0.0.1" || remoteIp === "::1";
-    if (!isTailscaleOrLocal || req.headers.host !== authority) fail(403, "This gateway is paired with the Pixel.");
+    const reqHost = (req.headers.host || "").split(":")[0];
+    if (!isTailscaleOrLocal || (reqHost !== host && reqHost !== "127.0.0.1" && !reqHost.startsWith("100."))) fail(403, "This gateway is paired with the Pixel.");
     const url = new URL(req.url, `http://${authority}`);
     const route = url.pathname;
     if (req.method === "GET" && ["/", "/app.css", "/app.js"].includes(route)) {

@@ -51,6 +51,10 @@
                 <div class="device-ip mono" id="samsung-ip-label" hidden>100.94.14.87:8005</div>
               </div>
               <span class="pill" id="samsung-status-pill">Checking...</span>
+              <div class="device-storage-meter" id="home-samsung-meter">
+                <div class="storage-meter-text mono" id="home-samsung-storage-text">Checking storage…</div>
+                <div class="storage-meter-track"><div class="storage-meter-fill" id="home-samsung-storage-bar"></div></div>
+              </div>
             </div>
             <p class="device-desc">
               Direct file manager for DCIM, Download, Documents, Pictures, Movies &amp; Music.
@@ -61,6 +65,7 @@
             </div>
             <div class="device-footer">
               <button type="button" class="btn btn-primary" id="open-samsung-storage">Open storage</button>
+              <button type="button" class="btn btn-ghost device-settings-btn" id="home-samsung-settings-btn" title="Samsung Storage Settings" aria-label="Samsung Storage Settings">⚙</button>
             </div>
           </div>
 
@@ -73,6 +78,10 @@
                 <div class="device-ip mono" id="macbook-ip-label" hidden>100.126.122.104</div>
               </div>
               <span class="pill" id="macbook-health-pill">Checking...</span>
+              <div class="device-storage-meter" id="home-mac-meter">
+                <div class="storage-meter-text mono" id="home-mac-storage-text">Checking storage…</div>
+                <div class="storage-meter-track"><div class="storage-meter-fill" id="home-mac-storage-bar"></div></div>
+              </div>
             </div>
             <p class="device-desc">
               Your Zorin vault. Browse documents, manage folders and transfer files.
@@ -83,7 +92,23 @@
             </div>
             <div class="device-choices">
               <button type="button" class="btn btn-primary" id="open-mac-cloud-btn">Open storage</button>
+              <button type="button" class="btn btn-ghost device-settings-btn" id="home-mac-settings-btn" title="MacBook Cloud Settings" aria-label="MacBook Cloud Settings">⚙</button>
             </div>
+          </div>
+        </div>
+
+        <div class="gateway-strip" id="gateway-strip">
+          <div class="gateway-strip-left">
+            <span class="led" id="win-gw-led" aria-hidden="true"></span>
+            <div class="gateway-strip-meta">
+              <div class="gateway-strip-title" id="win-gw-title">Windows Phone Gateway &amp; Local Drive</div>
+              <div class="gateway-strip-sub mono" id="win-gw-sub">Checking Tailscale &amp; local disk…</div>
+            </div>
+          </div>
+          <div class="gateway-pair-box">
+            <span class="mono" style="font-size:11.5px;color:#a0a0a0;">Phone Pair Code:</span>
+            <code class="pair-code-pill mono" id="win-pair-code">••••••••</code>
+            <button type="button" class="btn btn-subtle btn-xs" id="copy-pair-code-btn">Copy</button>
           </div>
         </div>
 

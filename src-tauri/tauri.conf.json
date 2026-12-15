@@ -27,6 +27,7 @@
     "active": true,
     "targets": "nsis",
     "resources": {
+      "../nodes.json": "nodes.json",
       "../msi-control.ps1": "msi-control.ps1",
       "../pixel-mesh/Start-Pixel-Gateway.ps1": "pixel-mesh/Start-Pixel-Gateway.ps1",
       "../pixel-mesh/Allow-Pixel-Firewall.ps1": "pixel-mesh/Allow-Pixel-Firewall.ps1",

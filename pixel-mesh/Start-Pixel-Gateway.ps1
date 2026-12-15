@@ -11,10 +11,20 @@ if (!(Test-Path -LiteralPath $codeFile)) {
 }
 $env:MESH_PAIRING_CODE = Get-Content -LiteralPath $codeFile -Raw
 $env:MESH_SHARE = $Share
-$desktopConfig = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'tail app\nodes.json'
-$appConfig = Join-Path $env:APPDATA 'com.aryan.aimeshcontroller\nodes.json'
-if (Test-Path -LiteralPath $desktopConfig) { $env:MESH_NODES_CONFIG = $desktopConfig }
-elseif (Test-Path -LiteralPath $appConfig) { $env:MESH_NODES_CONFIG = $appConfig }
+if (!$env:MESH_BIND) {
+    $tsAddr = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.InterfaceAlias -match 'Tailscale' -and $_.IPAddress -match '^100\.' } |
+        Select-Object -First 1 -ExpandProperty IPAddress
+    if ($tsAddr) { $env:MESH_BIND = $tsAddr }
+}
+if (!$env:MESH_NODES_CONFIG) {
+    $desktopConfig = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'tail app\nodes.json'
+    $appConfig = Join-Path $env:APPDATA 'com.aryan.aimeshcontroller\nodes.json'
+    $bundledConfig = Join-Path (Split-Path -Parent $PSScriptRoot) 'nodes.json'
+    if (Test-Path -LiteralPath $appConfig) { $env:MESH_NODES_CONFIG = $appConfig }
+    elseif (Test-Path -LiteralPath $desktopConfig) { $env:MESH_NODES_CONFIG = $desktopConfig }
+    elseif (Test-Path -LiteralPath $bundledConfig) { $env:MESH_NODES_CONFIG = $bundledConfig }
+}
 $known = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
 $windowsFolders = [ordered]@{
     Desktop = 'Desktop'

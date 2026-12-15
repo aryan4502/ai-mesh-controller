@@ -3,7 +3,9 @@ package com.aryan.pixelmesh;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -46,28 +48,47 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String DASHBOARD_ORIGIN = "http://mesh.local/";
-    private static final String MAC = "100.126.122.104";
-    private static final String SAMSUNG = "100.94.14.87";
-    private static final String WINDOWS = "100.101.38.17";
+    private static final String PREFS = "pixel_mesh_prefs";
+    private static final String DEFAULT_MAC = "100.126.122.104";
+    private static final String DEFAULT_SAMSUNG = "100.94.14.87";
+    private static final String DEFAULT_WINDOWS = "100.101.38.17";
+
+    private volatile String macIp = DEFAULT_MAC;
+    private volatile String samsungIp = DEFAULT_SAMSUNG;
+    private volatile String winIp = DEFAULT_WINDOWS;
+    private volatile String vaultAuth = "";
 
     private WebView browser;
     private TextView title;
     private ValueCallback<Uri[]> pendingFiles;
-    private String vaultAuth;
     private String pendingUploadCb;
     private String pendingUploadUrl;
     private String pendingUploadAuth;
+    private String pendingUploadMode;
+    private String pendingUploadDir;
     private String cachedDashboardHtml;
     private ServerSocket proxySocket;
-    private int proxyPort = 0;
+    private volatile int proxyPort = 0;
     private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    private void loadPrefs() {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        macIp = p.getString("macIp", DEFAULT_MAC);
+        samsungIp = p.getString("samsungIp", DEFAULT_SAMSUNG);
+        winIp = p.getString("winIp", DEFAULT_WINDOWS);
+        vaultAuth = p.getString("vaultAuth", "");
+    }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -86,14 +107,20 @@ public final class MainActivity extends Activity {
         button.setMinimumHeight(dp(40));
     }
 
-    private static boolean allowed(Uri uri) {
+    private boolean allowed(Uri uri) {
         if (uri == null) return false;
-        if ("http".equals(uri.getScheme()) && "mesh.local".equals(uri.getHost())) return true;
-        if ("http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())) return true;
-        if (!"http".equals(uri.getScheme()) || uri.getUserInfo() != null) return false;
+        String scheme = uri.getScheme();
+        if (!"http".equals(scheme) && !"https".equals(scheme)) return false;
         String host = uri.getHost();
         if (host == null) return false;
-        return host.startsWith("100.") || WINDOWS.equals(host) || MAC.equals(host) || SAMSUNG.equals(host);
+        if ("mesh.local".equals(host) || "127.0.0.1".equals(host) || "localhost".equals(host)) return true;
+        if (uri.getUserInfo() != null) return false;
+        return host.startsWith("100.")
+            || host.startsWith("192.168.")
+            || host.startsWith("10.")
+            || winIp.equals(host)
+            || macIp.equals(host)
+            || samsungIp.equals(host);
     }
 
     private String readDashboardHtml() {
@@ -102,7 +129,7 @@ public final class MainActivity extends Activity {
         if (resId == 0) return "<html><body style='background:#111;color:#fff;font-family:sans-serif;padding:24px'><h2>Pixel Mesh</h2><p>Dashboard resource missing.</p></body></html>";
         try (InputStream in = getResources().openRawResource(resId);
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[4096];
+            byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
             cachedDashboardHtml = new String(out.toByteArray(), StandardCharsets.UTF_8);
@@ -120,6 +147,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        loadPrefs();
         getWindow().setStatusBarColor(Color.rgb(17, 18, 19));
         getWindow().setNavigationBarColor(Color.rgb(17, 18, 19));
 
@@ -141,8 +169,8 @@ public final class MainActivity extends Activity {
             String[] devices = {"Mesh Dashboard", "MacBook AI (8080)", "Windows Gateway (8791)"};
             new AlertDialog.Builder(this).setTitle("Pixel Mesh").setItems(devices, (dialog, selection) -> {
                 if (selection == 0) loadDashboard();
-                else if (selection == 1) browser.loadUrl("http://" + MAC + ":8080/");
-                else if (selection == 2) browser.loadUrl("http://" + WINDOWS + ":8791/");
+                else if (selection == 1) browser.loadUrl("http://" + macIp + ":8080/");
+                else if (selection == 2) browser.loadUrl("http://" + winIp + ":8791/");
             }).show();
         });
 
@@ -153,8 +181,8 @@ public final class MainActivity extends Activity {
             if (url != null && !url.startsWith(DASHBOARD_ORIGIN) && allowed(Uri.parse(url))) {
                 browser.reload();
             } else {
-                startMediaProxy();
-        loadDashboard();
+                ensureMediaProxy();
+                loadDashboard();
             }
         });
 
@@ -198,8 +226,8 @@ public final class MainActivity extends Activity {
                     title.setText("Pixel Mesh");
                 } else {
                     Uri uri = Uri.parse(url);
-                    if (MAC.equals(uri.getHost()) && uri.getPort() == 8080) title.setText("MacBook AI");
-                    else if (WINDOWS.equals(uri.getHost())) title.setText("Windows Gateway");
+                    if (macIp.equals(uri.getHost()) && uri.getPort() == 8080) title.setText("MacBook AI");
+                    else if (winIp.equals(uri.getHost())) title.setText("Windows Gateway");
                     else title.setText("Pixel Mesh");
                 }
             }
@@ -231,6 +259,7 @@ public final class MainActivity extends Activity {
                         String name = user.getText().toString();
                         String secret = password.getText().toString();
                         vaultAuth = "Basic " + Base64.encodeToString((name + ":" + secret).getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("vaultAuth", vaultAuth).apply();
                         handler.proceed(name, secret);
                     })
                     .setNegativeButton("Cancel", (dialog, which) -> handler.cancel())
@@ -258,7 +287,7 @@ public final class MainActivity extends Activity {
             enqueueDownload(url, filename, null);
         });
 
-        startMediaProxy();
+        ensureMediaProxy();
         loadDashboard();
     }
 
@@ -271,14 +300,20 @@ public final class MainActivity extends Activity {
                 ? URLUtil.guessFileName(url, null, null).replaceAll("[/\\\\]", "_")
                 : filename.replaceAll("[/\\\\]", "_");
             String effectiveAuth = (auth != null && !auth.isEmpty()) ? auth
-                : ((MAC.equals(uri.getHost()) && uri.getPort() == 8005) ? vaultAuth : null);
+                : ((macIp.equals(uri.getHost()) && uri.getPort() == 8005) ? vaultAuth : null);
             if (effectiveAuth != null && !effectiveAuth.isEmpty()) {
                 request.addRequestHeader("Authorization", effectiveAuth);
+            }
+            if (winIp.equals(uri.getHost()) && uri.getPort() == 8791) {
+                request.addRequestHeader("X-Mesh-Client", "pixel-mesh");
+                String cookie = CookieManager.getInstance().getCookie(url);
+                if (cookie != null && !cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
             }
             request.setTitle(cleanName)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName);
             getSystemService(DownloadManager.class).enqueue(request);
+            runOnUiThread(() -> Toast.makeText(this, "Downloading " + cleanName, Toast.LENGTH_SHORT).show());
         } catch (RuntimeException ex) {
             runOnUiThread(() -> Toast.makeText(this, "Could not start download", Toast.LENGTH_LONG).show());
         }
@@ -286,6 +321,11 @@ public final class MainActivity extends Activity {
 
     private void dispatchJsCallback(String cbId, JSONObject payload) {
         final String js = "window.__meshCb && window.__meshCb(" + JSONObject.quote(cbId) + "," + payload.toString() + ");";
+        runOnUiThread(() -> browser.evaluateJavascript(js, null));
+    }
+
+    private void dispatchUploadProgress(String name, long done, long total) {
+        final String js = "window.__meshUploadProgress && window.__meshUploadProgress(" + JSONObject.quote(name) + "," + done + "," + total + ");";
         runOnUiThread(() -> browser.evaluateJavascript(js, null));
     }
 
@@ -300,6 +340,16 @@ public final class MainActivity extends Activity {
         return (last != null && !last.isEmpty()) ? last : "upload.bin";
     }
 
+    private long getFileSize(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0) return cursor.getLong(idx);
+            }
+        } catch (Exception ignored) {}
+        return -1L;
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
@@ -312,11 +362,28 @@ public final class MainActivity extends Activity {
             final String cb = pendingUploadCb;
             final String uploadUrl = pendingUploadUrl;
             final String auth = pendingUploadAuth;
+            final String mode = pendingUploadMode != null ? pendingUploadMode : "multipart";
+            final String targetDir = pendingUploadDir != null ? pendingUploadDir : "";
             pendingUploadCb = null;
             pendingUploadUrl = null;
             pendingUploadAuth = null;
+            pendingUploadMode = null;
+            pendingUploadDir = null;
 
-            if (result != RESULT_OK || data == null || data.getData() == null) {
+            List<Uri> uris = new ArrayList<>();
+            if (result == RESULT_OK && data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null) uris.add(u);
+                    }
+                } else if (data.getData() != null) {
+                    uris.add(data.getData());
+                }
+            }
+
+            if (uris.isEmpty()) {
                 try {
                     JSONObject err = new JSONObject();
                     err.put("ok", false);
@@ -325,43 +392,117 @@ public final class MainActivity extends Activity {
                 } catch (Exception ignored) {}
                 return;
             }
-            final Uri fileUri = data.getData();
+
             executor.execute(() -> {
                 JSONObject res = new JSONObject();
-                HttpURLConnection conn = null;
-                try {
-                    String boundary = "----PixelMesh" + System.currentTimeMillis();
-                    String name = getDisplayName(fileUri).replace("\"", "_");
-                    conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
-                    conn.setConnectTimeout(6000);
-                    conn.setReadTimeout(60000);
-                    conn.setDoOutput(true);
-                    conn.setRequestMethod("POST");
-                    conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-                    if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
-
-                    try (DataOutputStream out = new DataOutputStream(conn.getOutputStream());
-                         InputStream in = getContentResolver().openInputStream(fileUri)) {
-                        out.writeBytes("--" + boundary + "\r\n");
-                        out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"" + name + "\"\r\n");
-                        out.writeBytes("Content-Type: application/octet-stream\r\n\r\n");
-                        byte[] buf = new byte[16384];
-                        int n;
-                        while (in != null && (n = in.read(buf)) != -1) out.write(buf, 0, n);
-                        out.writeBytes("\r\n--" + boundary + "--\r\n");
-                        out.flush();
-                    }
-                    int code = conn.getResponseCode();
-                    res.put("ok", code >= 200 && code < 400);
-                    res.put("code", code);
-                } catch (Exception e) {
+                int uploaded = 0;
+                String lastErr = null;
+                int lastCode = 0;
+                for (Uri fileUri : uris) {
+                    HttpURLConnection conn = null;
                     try {
-                        res.put("ok", false);
-                        res.put("error", e.getMessage());
-                    } catch (Exception ignored) {}
-                } finally {
-                    if (conn != null) conn.disconnect();
+                        String name = getDisplayName(fileUri).replace("\"", "_");
+                        long fileSize = getFileSize(fileUri);
+                        if ("raw".equals(mode)) {
+                            String rel = targetDir.isEmpty() ? name : (targetDir + "/" + name);
+                            String destUrl = uploadUrl + URLEncoder.encode(rel, "UTF-8");
+                            conn = (HttpURLConnection) new URL(destUrl).openConnection();
+                            conn.setConnectTimeout(6000);
+                            conn.setReadTimeout(120000);
+                            conn.setDoOutput(true);
+                            conn.setRequestMethod("POST");
+                            conn.setRequestProperty("Content-Type", "application/octet-stream");
+                            conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+                            String cookie = CookieManager.getInstance().getCookie(destUrl);
+                            if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
+                            if (fileSize >= 0) conn.setFixedLengthStreamingMode(fileSize);
+                            else conn.setChunkedStreamingMode(65536);
+
+                            try (OutputStream out = conn.getOutputStream();
+                                 InputStream in = getContentResolver().openInputStream(fileUri)) {
+                                byte[] buf = new byte[65536];
+                                int n;
+                                long sent = 0;
+                                long lastTick = 0;
+                                while (in != null && (n = in.read(buf)) != -1) {
+                                    out.write(buf, 0, n);
+                                    sent += n;
+                                    long now = System.currentTimeMillis();
+                                    if (now - lastTick >= 150) {
+                                        lastTick = now;
+                                        dispatchUploadProgress(name, sent, fileSize);
+                                    }
+                                }
+                                out.flush();
+                                dispatchUploadProgress(name, sent, fileSize);
+                            }
+                        } else {
+                            String boundary = "----PixelMesh" + System.currentTimeMillis();
+                            conn = (HttpURLConnection) new URL(uploadUrl).openConnection();
+                            conn.setConnectTimeout(6000);
+                            conn.setReadTimeout(120000);
+                            conn.setInstanceFollowRedirects(false);
+                            conn.setDoOutput(true);
+                            conn.setRequestMethod("POST");
+                            conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+                            if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
+
+                            byte[] headBytes = (
+                                "--" + boundary + "\r\n" +
+                                "Content-Disposition: form-data; name=\"target_dir\"\r\n\r\n" +
+                                targetDir + "\r\n" +
+                                "--" + boundary + "\r\n" +
+                                "Content-Disposition: form-data; name=\"f\"; filename=\"" + name + "\"\r\n" +
+                                "Content-Type: application/octet-stream\r\n\r\n"
+                            ).getBytes(StandardCharsets.UTF_8);
+                            byte[] tailBytes = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+
+                            if (fileSize >= 0) {
+                                conn.setFixedLengthStreamingMode(headBytes.length + fileSize + tailBytes.length);
+                            } else {
+                                conn.setChunkedStreamingMode(65536);
+                            }
+
+                            try (OutputStream out = conn.getOutputStream();
+                                 InputStream in = getContentResolver().openInputStream(fileUri)) {
+                                out.write(headBytes);
+                                byte[] buf = new byte[65536];
+                                int n;
+                                long sent = 0;
+                                long lastTick = 0;
+                                while (in != null && (n = in.read(buf)) != -1) {
+                                    out.write(buf, 0, n);
+                                    sent += n;
+                                    long now = System.currentTimeMillis();
+                                    if (now - lastTick >= 150) {
+                                        lastTick = now;
+                                        dispatchUploadProgress(name, sent, fileSize);
+                                    }
+                                }
+                                out.write(tailBytes);
+                                out.flush();
+                                dispatchUploadProgress(name, sent, fileSize);
+                            }
+                        }
+                        lastCode = conn.getResponseCode();
+                        if (lastCode >= 200 && lastCode < 400) {
+                            uploaded++;
+                        } else {
+                            lastErr = "HTTP " + lastCode;
+                        }
+                    } catch (Exception e) {
+                        lastErr = e.getMessage();
+                    } finally {
+                        if (conn != null) conn.disconnect();
+                    }
                 }
+                try {
+                    res.put("ok", uploaded > 0 && uploaded == uris.size());
+                    res.put("count", uploaded);
+                    res.put("total", uris.size());
+                    res.put("code", lastCode);
+                    if (lastErr != null) res.put("error", lastErr);
+                } catch (Exception ignored) {}
                 dispatchJsCallback(cb, res);
             });
         }
@@ -374,10 +515,11 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private void startMediaProxy() {
+    private synchronized void ensureMediaProxy() {
+        if (proxySocket != null && !proxySocket.isClosed() && proxyPort > 0) return;
         executor.execute(() -> {
             try {
-                proxySocket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
+                proxySocket = new ServerSocket(0, 32, InetAddress.getByName("127.0.0.1"));
                 proxyPort = proxySocket.getLocalPort();
                 while (!proxySocket.isClosed()) {
                     final Socket client = proxySocket.accept();
@@ -434,18 +576,22 @@ public final class MainActivity extends Activity {
             if (!allowed(targetUri)) return;
 
             conn = (HttpURLConnection) new URL(targetUrl).openConnection();
-            conn.setConnectTimeout(6000);
-            conn.setReadTimeout(30000);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(45000);
             if (rangeHeader != null) conn.setRequestProperty("Range", rangeHeader);
-            if (MAC.equals(targetUri.getHost()) && targetUri.getPort() == 8005 && vaultAuth != null && !vaultAuth.isEmpty()) {
+            if (macIp.equals(targetUri.getHost()) && targetUri.getPort() == 8005 && vaultAuth != null && !vaultAuth.isEmpty()) {
                 conn.setRequestProperty("Authorization", vaultAuth);
             }
             String cookie = CookieManager.getInstance().getCookie(targetUrl);
             if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
-            if (targetUrl.contains(WINDOWS + ":8791")) conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+            if (winIp.equals(targetUri.getHost()) && targetUri.getPort() == 8791) {
+                conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+            }
 
             int code = conn.getResponseCode();
-            String mime = guessMediaMime(targetUrl);
+            String rawMime = conn.getContentType();
+            String mime = (rawMime == null || rawMime.startsWith("application/octet-stream"))
+                ? guessMediaMime(targetUrl) : rawMime;
             String contentRange = conn.getHeaderField("Content-Range");
             long contentLength = conn.getContentLengthLong();
 
@@ -462,7 +608,7 @@ public final class MainActivity extends Activity {
 
             InputStream in = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
             if (in != null) {
-                byte[] buf = new byte[16384];
+                byte[] buf = new byte[65536];
                 int n;
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                 in.close();
@@ -484,21 +630,68 @@ public final class MainActivity extends Activity {
         } else if (browser.canGoBack()) {
             browser.goBack();
         } else {
-            startMediaProxy();
-        loadDashboard();
+            ensureMediaProxy();
+            loadDashboard();
         }
     }
 
     public final class MeshBridge {
         @JavascriptInterface
+        public String getConfig() {
+            JSONObject cfg = new JSONObject();
+            try {
+                cfg.put("winIp", winIp);
+                cfg.put("macIp", macIp);
+                cfg.put("samsungIp", samsungIp);
+                cfg.put("vaultAuth", vaultAuth);
+            } catch (Exception ignored) {}
+            return cfg.toString();
+        }
+
+        @JavascriptInterface
+        public void saveConfig(String jsonStr) {
+            try {
+                JSONObject cfg = new JSONObject(jsonStr);
+                String w = cfg.optString("winIp", winIp).trim();
+                String m = cfg.optString("macIp", macIp).trim();
+                String s = cfg.optString("samsungIp", samsungIp).trim();
+                if (!w.isEmpty()) winIp = w;
+                if (!m.isEmpty()) macIp = m;
+                if (!s.isEmpty()) samsungIp = s;
+                SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+                ed.putString("winIp", winIp);
+                ed.putString("macIp", macIp);
+                ed.putString("samsungIp", samsungIp);
+                if (cfg.has("vaultAuth")) {
+                    vaultAuth = cfg.optString("vaultAuth", "");
+                    ed.putString("vaultAuth", vaultAuth);
+                }
+                ed.apply();
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public void probeNodes() {
             executor.execute(() -> {
+                final AtomicBoolean sam = new AtomicBoolean(false);
+                final AtomicBoolean macC = new AtomicBoolean(false);
+                final AtomicBoolean macA = new AtomicBoolean(false);
+                final AtomicBoolean winG = new AtomicBoolean(false);
+                final CountDownLatch latch = new CountDownLatch(4);
+                final String sIp = samsungIp;
+                final String mIp = macIp;
+                final String wIp = winIp;
+                executor.execute(() -> { try { sam.set(tcpOpen(sIp, 8005)); } finally { latch.countDown(); } });
+                executor.execute(() -> { try { macC.set(tcpOpen(mIp, 8005)); } finally { latch.countDown(); } });
+                executor.execute(() -> { try { macA.set(tcpOpen(mIp, 8080)); } finally { latch.countDown(); } });
+                executor.execute(() -> { try { winG.set(tcpOpen(wIp, 8791)); } finally { latch.countDown(); } });
+                try { latch.await(1600, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
                 JSONObject map = new JSONObject();
                 try {
-                    map.put("samsung", tcpOpen(SAMSUNG, 8005));
-                    map.put("macCloud", tcpOpen(MAC, 8005));
-                    map.put("macAi", tcpOpen(MAC, 8080));
-                    map.put("winGw", tcpOpen(WINDOWS, 8791));
+                    map.put("samsung", sam.get());
+                    map.put("macCloud", macC.get());
+                    map.put("macAi", macA.get());
+                    map.put("winGw", winG.get());
                 } catch (Exception ignored) {}
                 final String js = "window.__onProbe && window.__onProbe(" + map.toString() + ");";
                 runOnUiThread(() -> browser.evaluateJavascript(js, null));
@@ -507,7 +700,7 @@ public final class MainActivity extends Activity {
 
         private boolean tcpOpen(String host, int port) {
             try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress(host, port), 1200);
+                s.connect(new InetSocketAddress(host, port), 1100);
                 return true;
             } catch (Exception e) {
                 return false;
@@ -521,13 +714,14 @@ public final class MainActivity extends Activity {
                 HttpURLConnection conn = null;
                 try {
                     conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                    conn.setConnectTimeout(4500);
-                    conn.setReadTimeout(12000);
+                    conn.setConnectTimeout(4000);
+                    conn.setReadTimeout(15000);
+                    conn.setInstanceFollowRedirects(false);
                     conn.setRequestMethod(method != null && !method.isEmpty() ? method : "GET");
                     if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
                     String reqCookie = CookieManager.getInstance().getCookie(urlStr);
                     if (reqCookie != null && !reqCookie.isEmpty()) conn.setRequestProperty("Cookie", reqCookie);
-                    if (urlStr.contains(WINDOWS + ":8791")) conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+                    if (urlStr.contains(winIp + ":8791")) conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
                     if (body != null && !body.isEmpty()) {
                         conn.setDoOutput(true);
                         if (contentType != null && !contentType.isEmpty()) {
@@ -546,7 +740,7 @@ public final class MainActivity extends Activity {
                     String respBody = "";
                     if (stream != null) {
                         ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        byte[] buf = new byte[8192];
+                        byte[] buf = new byte[16384];
                         int n;
                         while ((n = stream.read(buf)) != -1) out.write(buf, 0, n);
                         respBody = new String(out.toByteArray(), StandardCharsets.UTF_8);
@@ -569,15 +763,23 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void pickAndUpload(String cbId, String uploadUrl, String auth) {
+            pickAndUploadMode(cbId, uploadUrl, auth, "multipart", "");
+        }
+
+        @JavascriptInterface
+        public void pickAndUploadMode(String cbId, String uploadUrl, String auth, String mode, String targetDir) {
             runOnUiThread(() -> {
                 pendingUploadCb = cbId;
                 pendingUploadUrl = uploadUrl;
                 pendingUploadAuth = auth;
+                pendingUploadMode = mode;
+                pendingUploadDir = targetDir;
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "Select file"), 42);
+                    startActivityForResult(Intent.createChooser(intent, "Select file(s)"), 42);
                 } catch (Exception e) {
                     pendingUploadCb = null;
                     try {
@@ -608,7 +810,8 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setVaultAuth(String auth) {
-            vaultAuth = auth;
+            vaultAuth = auth != null ? auth : "";
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("vaultAuth", vaultAuth).apply();
         }
 
         @JavascriptInterface

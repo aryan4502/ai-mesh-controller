@@ -13,11 +13,51 @@ use tokio::task::JoinSet;
 use std::os::windows::process::CommandExt;
 
 const HEALTH_TIMEOUT_MS: u64 = 2000;
-const FILE_TIMEOUT_SECS: u64 = 300;
+const FILE_CONNECT_TIMEOUT_SECS: u64 = 4;
+const FILE_READ_TIMEOUT_SECS: u64 = 90;
 const CHAT_TIMEOUT_SECS: u64 = 120;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[cfg(windows)]
+fn is_tailscale_ipv4(ip: &str) -> bool {
+    let parts: Vec<u8> = ip.split('.').filter_map(|p| p.parse::<u8>().ok()).collect();
+    parts.len() == 4 && parts[0] == 100 && (64..=127).contains(&parts[1])
+}
+
+#[cfg(windows)]
+fn detect_windows_tailscale_ip() -> Option<String> {
+    if UdpSocket::bind("100.101.38.17:0").is_ok() {
+        return Some("100.101.38.17".to_string());
+    }
+    let output = Command::new("ipconfig")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let lower = line.to_lowercase();
+        if lower.contains("ipv4") || lower.contains("ip address") {
+            if let Some((_, rhs)) = line.split_once(':') {
+                let candidate = rhs
+                    .split('(')
+                    .next()
+                    .unwrap_or(rhs)
+                    .trim();
+                if is_tailscale_ipv4(candidate) {
+                    return Some(candidate.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn detect_windows_tailscale_ip() -> Option<String> {
+    None
+}
 
 #[cfg(windows)]
 fn start_pixel_gateway(app: &tauri::App) {
@@ -27,23 +67,32 @@ fn start_pixel_gateway(app: &tauri::App) {
         .join("../pixel-mesh/Start-Pixel-Gateway.ps1");
     let script = installed.filter(|path| path.is_file()).unwrap_or(source);
     if !script.is_file() { return; }
+    let nodes_cfg = resolve_nodes_path(app.handle()).ok();
     thread::spawn(move || {
         let mut child: Option<std::process::Child> = None;
         loop {
-            if UdpSocket::bind("100.101.38.17:0").is_ok() &&
-                TcpStream::connect_timeout(
-                    &"100.101.38.17:8791".parse().expect("fixed gateway address"),
-                    Duration::from_millis(300),
-                ).is_err() {
-                let active = child.as_mut().is_some_and(|process| process.try_wait().ok().flatten().is_none());
-                if !active {
-                    let mut command = Command::new("powershell.exe");
-                    command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-                        .arg(&script)
-                        .creation_flags(CREATE_NO_WINDOW)
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null());
-                    child = command.spawn().ok();
+            if let Some(ts_ip) = detect_windows_tailscale_ip() {
+                let addr = format!("{ts_ip}:8791");
+                let already_up = addr
+                    .parse()
+                    .ok()
+                    .is_some_and(|sock| TcpStream::connect_timeout(&sock, Duration::from_millis(300)).is_ok());
+                if !already_up {
+                    let active = child.as_mut().is_some_and(|process| process.try_wait().ok().flatten().is_none());
+                    if !active {
+                        let mut command = Command::new("powershell.exe");
+                        command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+                            .arg(&script)
+                            .env("MESH_BIND", &ts_ip);
+                        if let Some(ref cfg) = nodes_cfg {
+                            command.env("MESH_NODES_CONFIG", cfg);
+                        }
+                        command
+                            .creation_flags(CREATE_NO_WINDOW)
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null());
+                        child = command.spawn().ok();
+                    }
                 }
             }
             thread::sleep(Duration::from_secs(8));
@@ -244,6 +293,26 @@ pub struct RemoteDirectoryListing {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StorageOverview {
+    pub id: String,
+    pub online: bool,
+    pub auth_required: bool,
+    pub latency_ms: Option<u128>,
+    pub storage: Option<StorageInfo>,
+    pub ram: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GatewayInfo {
+    pub tailscale_ip: Option<String>,
+    pub gateway_running: bool,
+    pub node_available: bool,
+    pub pairing_code: String,
+    pub gateway_url: Option<String>,
+    pub windows_storage: Option<StorageInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadResult {
     pub saved_path: String,
     pub bytes: usize,
@@ -433,20 +502,39 @@ fn resolve_nodes_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("Failed to create config dir: {e}"))?;
     let config_path = config_dir.join("nodes.json");
     if !config_path.exists() {
-        if let Ok(desktop) = app.path().desktop_dir() {
-            let previous = desktop.join("tail app").join("nodes.json");
-            if previous.is_file() {
-                fs::copy(&previous, &config_path)
-                    .map_err(|e| format!("Could not migrate mesh settings: {e}"))?;
+        let mut seeded = false;
+        if let Ok(res_dir) = app.path().resource_dir() {
+            let bundled = res_dir.join("nodes.json");
+            if bundled.is_file() && fs::copy(&bundled, &config_path).is_ok() {
+                seeded = true;
+            }
+        }
+        if !seeded {
+            if let Ok(desktop) = app.path().desktop_dir() {
+                let previous = desktop.join("tail app").join("nodes.json");
+                if previous.is_file() {
+                    let _ = fs::copy(&previous, &config_path);
+                }
             }
         }
     }
     Ok(config_path)
 }
 
-#[tauri::command]
-fn load_nodes(app: AppHandle) -> Result<MeshConfig, String> {
-    let path = resolve_nodes_path(&app)?;
+async fn seed_auth_map(state: &AppState, targets: &[StorageTarget]) {
+    let mut map = state.auth_map.write().await;
+    for t in targets {
+        let user = t.username.as_deref().unwrap_or("").trim();
+        let pass = t.password.as_deref().unwrap_or("");
+        if !user.is_empty() || !pass.is_empty() {
+            let origin = extract_origin(&normalize_url(&t.base_url));
+            map.insert(origin, (user.to_string(), pass.to_string()));
+        }
+    }
+}
+
+fn load_nodes_inner(app: &AppHandle) -> Result<MeshConfig, String> {
+    let path = resolve_nodes_path(app)?;
     if path.exists() {
         let raw = fs::read_to_string(&path)
             .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
@@ -499,8 +587,7 @@ fn load_nodes(app: AppHandle) -> Result<MeshConfig, String> {
     }
 }
 
-#[tauri::command]
-fn save_nodes(app: AppHandle, mut config: MeshConfig) -> Result<MeshConfig, String> {
+fn save_nodes_inner(app: &AppHandle, mut config: MeshConfig) -> Result<MeshConfig, String> {
     for node in &mut config.nodes {
         node.url = normalize_url(&node.url);
         if let Some(f) = &mut node.files_url {
@@ -531,11 +618,25 @@ fn save_nodes(app: AppHandle, mut config: MeshConfig) -> Result<MeshConfig, Stri
     for target in &mut config.storage_targets {
         target.base_url = normalize_url(&target.base_url);
     }
-    let path = resolve_nodes_path(&app)?;
+    let path = resolve_nodes_path(app)?;
     let json = serde_json::to_string_pretty(&config)
         .map_err(|e| format!("Failed to serialize nodes.json: {e}"))?;
     fs::write(&path, json).map_err(|e| format!("Failed to save {}: {e}", path.display()))?;
     Ok(config)
+}
+
+#[tauri::command]
+async fn load_nodes(app: AppHandle, state: State<'_, AppState>) -> Result<MeshConfig, String> {
+    let config = load_nodes_inner(&app)?;
+    seed_auth_map(&state, &config.storage_targets).await;
+    Ok(config)
+}
+
+#[tauri::command]
+async fn save_nodes(app: AppHandle, state: State<'_, AppState>, config: MeshConfig) -> Result<MeshConfig, String> {
+    let saved = save_nodes_inner(&app, config)?;
+    seed_auth_map(&state, &saved.storage_targets).await;
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -803,6 +904,15 @@ fn extract_origin(base_url: &str) -> String {
     normalize_url(base_url)
 }
 
+fn unescape_html_entities(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
+        .replace("&#39;", "'")
+}
+
 fn strip_html_tags(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
@@ -814,13 +924,62 @@ fn strip_html_tags(s: &str) -> String {
             _ => {}
         }
     }
-    out.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#x27;", "'")
-        .trim()
-        .to_string()
+    unescape_html_entities(&out).trim().to_string()
+}
+
+fn parse_gb_number(s: &str) -> Option<f64> {
+    let cleaned = s.split_whitespace().next()?;
+    cleaned.parse::<f64>().ok()
+}
+
+fn parse_html_storage_and_ram(html: &str) -> (Option<String>, Option<StorageInfo>) {
+    let body = html.split("</style>").last().unwrap_or(html);
+    let mut text = String::with_capacity(body.len().min(8192));
+    let mut in_tag = false;
+    for ch in body.chars() {
+        match ch {
+            '<' => { in_tag = true; text.push(' '); }
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let ram = compact
+        .split_once("RAM ")
+        .and_then(|(_, s)| s.split_once(" GB"))
+        .map(|(s, _)| format!("{} GB", s.trim()));
+    let storage_sec = compact.split_once("STORAGE ").map(|(_, s)| s).unwrap_or("");
+    let free_gb = storage_sec.split_once(" FREE").and_then(|(s, _)| parse_gb_number(s));
+    let used_gb = storage_sec
+        .split_once("USED ")
+        .and_then(|(_, s)| s.split_once(" GB"))
+        .and_then(|(s, _)| parse_gb_number(s));
+    let cap_gb = storage_sec
+        .split_once("CAP ")
+        .and_then(|(_, s)| s.split_once(" GB"))
+        .and_then(|(s, _)| parse_gb_number(s));
+
+    let gib = 1_073_741_824.0_f64;
+    let storage = match (cap_gb, free_gb, used_gb) {
+        (Some(total), free, used) if total > 0.0 => {
+            let total_bytes = (total * gib) as u64;
+            let free_bytes = free.map(|v| (v * gib) as u64).unwrap_or_else(|| {
+                used.map(|u| total_bytes.saturating_sub((u * gib) as u64)).unwrap_or(0)
+            });
+            let used_bytes = used.map(|v| (v * gib) as u64).unwrap_or_else(|| {
+                total_bytes.saturating_sub(free_bytes)
+            });
+            Some(StorageInfo { total_bytes, used_bytes, free_bytes })
+        }
+        (None, Some(free), Some(used)) if (free + used) > 0.0 => {
+            let free_bytes = (free * gib) as u64;
+            let used_bytes = (used * gib) as u64;
+            Some(StorageInfo { total_bytes: free_bytes + used_bytes, used_bytes, free_bytes })
+        }
+        _ => None,
+    };
+    (ram, storage)
 }
 
 fn parse_vault_html_directory(html: &str, current_path: &str) -> Option<Vec<RemoteFileEntry>> {
@@ -842,11 +1001,11 @@ fn parse_vault_html_directory(html: &str, current_path: &str) -> Option<Vec<Remo
             continue;
         }
 
-        let trimmed = href.trim();
+        let trimmed = unescape_html_entities(href.trim());
         let stripped = trimmed
             .strip_prefix("/vault/")
             .or_else(|| trimmed.strip_prefix('/'))
-            .unwrap_or(trimmed)
+            .unwrap_or(&trimmed)
             .trim_matches('/');
 
         if stripped.is_empty()
@@ -1026,10 +1185,11 @@ async fn list_remote_files(
 
     let entries = parse_vault_html_directory(&body, &clean_path)
         .unwrap_or_else(|| parse_html_directory(&body, &clean_path));
+    let (_, storage) = parse_html_storage_and_ram(&body);
     Ok(RemoteDirectoryListing {
         current_path: clean_path,
         entries,
-        storage: None,
+        storage,
     })
 }
 
@@ -1037,11 +1197,18 @@ async fn list_remote_files(
 async fn fetch_remote_storage(
     state: State<'_, AppState>,
     base_url: String,
+    username: Option<String>,
+    password: Option<String>,
 ) -> Result<Option<StorageInfo>, String> {
     let base = normalize_url(&base_url);
     for suffix in ["api/storage", "storage"] {
         let url = format!("{base}/{suffix}");
-        if let Ok(resp) = state.health_client.get(&url).send().await {
+        let req = apply_basic_auth(
+            state.health_client.get(&url),
+            username.as_deref(),
+            password.as_deref(),
+        );
+        if let Ok(resp) = req.send().await {
             if resp.status().is_success() {
                 if let Ok(json) = resp.json::<serde_json::Value>().await {
                     if let Some(info) = parse_storage_json(&json) {
@@ -1051,7 +1218,222 @@ async fn fetch_remote_storage(
             }
         }
     }
+    let root_url = format!("{base}/");
+    let req = apply_basic_auth(
+        state.health_client.get(&root_url),
+        username.as_deref(),
+        password.as_deref(),
+    );
+    if let Ok(resp) = req.send().await {
+        if resp.status().is_success() {
+            if let Ok(html) = resp.text().await {
+                let (_, storage) = parse_html_storage_and_ram(&html);
+                if storage.is_some() {
+                    return Ok(storage);
+                }
+            }
+        }
+    }
     Ok(None)
+}
+
+#[tauri::command]
+async fn get_storage_overview(
+    state: State<'_, AppState>,
+    targets: Vec<StorageTarget>,
+) -> Result<Vec<StorageOverview>, String> {
+    let client = state.health_client.clone();
+    let mut set = JoinSet::new();
+    for (idx, t) in targets.into_iter().filter(|t| t.enabled).enumerate() {
+        let client = client.clone();
+        set.spawn(async move {
+            let base = normalize_url(&t.base_url);
+            let root_url = format!("{base}/");
+            let started = Instant::now();
+            let req = apply_basic_auth(
+                client.get(&root_url),
+                t.username.as_deref(),
+                t.password.as_deref(),
+            );
+            let overview = match req.send().await {
+                Ok(resp) => {
+                    let latency = Some(started.elapsed().as_millis());
+                    let code = resp.status().as_u16();
+                    if code == 401 {
+                        StorageOverview {
+                            id: t.id,
+                            online: true,
+                            auth_required: true,
+                            latency_ms: latency,
+                            storage: None,
+                            ram: None,
+                        }
+                    } else if resp.status().is_success() {
+                        let ctype = resp
+                            .headers()
+                            .get(reqwest::header::CONTENT_TYPE)
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        let body = resp.text().await.unwrap_or_default();
+                        let (mut ram, mut storage) = (None, None);
+                        if ctype.contains("application/json") || body.trim_start().starts_with('{') {
+                            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
+                                storage = parse_storage_json(&json);
+                            }
+                        } else {
+                            let parsed = parse_html_storage_and_ram(&body);
+                            ram = parsed.0;
+                            storage = parsed.1;
+                        }
+                        if storage.is_none() {
+                            for suffix in ["api/storage", "storage"] {
+                                let s_url = format!("{base}/{suffix}");
+                                let s_req = apply_basic_auth(
+                                    client.get(&s_url),
+                                    t.username.as_deref(),
+                                    t.password.as_deref(),
+                                );
+                                if let Ok(sr) = s_req.send().await {
+                                    if sr.status().is_success() {
+                                        if let Ok(sj) = sr.json::<serde_json::Value>().await {
+                                            if let Some(info) = parse_storage_json(&sj) {
+                                                storage = Some(info);
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        StorageOverview {
+                            id: t.id,
+                            online: true,
+                            auth_required: false,
+                            latency_ms: latency,
+                            storage,
+                            ram,
+                        }
+                    } else {
+                        StorageOverview {
+                            id: t.id,
+                            online: false,
+                            auth_required: false,
+                            latency_ms: latency,
+                            storage: None,
+                            ram: None,
+                        }
+                    }
+                }
+                Err(_) => StorageOverview {
+                    id: t.id,
+                    online: false,
+                    auth_required: false,
+                    latency_ms: None,
+                    storage: None,
+                    ram: None,
+                },
+            };
+            (idx, overview)
+        });
+    }
+    let mut out = Vec::new();
+    while let Some(res) = set.join_next().await {
+        if let Ok(item) = res {
+            out.push(item);
+        }
+    }
+    out.sort_by_key(|(idx, _)| *idx);
+    Ok(out.into_iter().map(|(_, o)| o).collect())
+}
+
+#[cfg(windows)]
+fn get_windows_disk_info() -> Option<StorageInfo> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            directory_name: *const u16,
+            free_bytes_available_to_caller: *mut u64,
+            total_number_of_bytes: *mut u64,
+            total_number_of_free_bytes: *mut u64,
+        ) -> i32;
+    }
+    let path = std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\".to_string());
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
+    if ok != 0 && total > 0 {
+        Some(StorageInfo {
+            total_bytes: total,
+            used_bytes: total.saturating_sub(avail),
+            free_bytes: avail,
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn get_windows_disk_info() -> Option<StorageInfo> {
+    None
+}
+
+fn ensure_gateway_pairing_code() -> String {
+    let dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("PixelMeshGateway");
+    let _ = fs::create_dir_all(&dir);
+    let code_file = dir.join("pairing-code");
+    if let Ok(existing) = fs::read_to_string(&code_file) {
+        let trimmed = existing.trim().to_string();
+        if trimmed.len() >= 32 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+            return trimmed;
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id() as u128;
+    let mut mixed = nanos ^ (pid << 64) ^ 0x9e37_79b9_7f4a_7c15_u128;
+    let mut code = String::with_capacity(32);
+    for _ in 0..32 {
+        mixed = mixed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let nibble = ((mixed >> 60) & 0x0f) as u8;
+        code.push(char::from_digit(nibble as u32, 16).unwrap_or('0'));
+    }
+    let _ = fs::write(&code_file, &code);
+    code
+}
+
+#[tauri::command]
+async fn get_gateway_info() -> Result<GatewayInfo, String> {
+    tokio::task::spawn_blocking(|| {
+        let tailscale_ip = detect_windows_tailscale_ip();
+        let gateway_running = tailscale_ip
+            .as_deref()
+            .and_then(|ip| format!("{ip}:8791").parse().ok())
+            .is_some_and(|sock| TcpStream::connect_timeout(&sock, Duration::from_millis(250)).is_ok());
+        let gateway_url = tailscale_ip.as_deref().map(|ip| format!("http://{ip}:8791/"));
+        let mut node_cmd = Command::new("node");
+        node_cmd.arg("--version");
+        #[cfg(windows)]
+        node_cmd.creation_flags(CREATE_NO_WINDOW);
+        let node_available = node_cmd.output().is_ok_and(|o| o.status.success());
+        let pairing_code = ensure_gateway_pairing_code();
+        let windows_storage = get_windows_disk_info();
+        GatewayInfo {
+            tailscale_ip,
+            gateway_running,
+            node_available,
+            pairing_code,
+            gateway_url,
+            windows_storage,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1116,7 +1498,7 @@ async fn detect_and_update_port(
     candidate_ports: Vec<u16>,
     force_unlocked: bool,
 ) -> Result<MeshConfig, String> {
-    let mut config = load_nodes(app.clone())?;
+    let mut config = load_nodes_inner(&app)?;
 
     let current_url = match target_kind.as_str() {
         "node" => config
@@ -1164,7 +1546,7 @@ async fn detect_and_update_port(
                 } else if let Some(s) = config.storage_targets.iter_mut().find(|s| s.id == target_id) {
                     s.base_url = probe_base;
                 }
-                return save_nodes(app, config);
+                return save_nodes_inner(&app, config);
             }
         }
     }
@@ -1172,29 +1554,28 @@ async fn detect_and_update_port(
     Err("No live port detected from candidate list.".to_string())
 }
 
-#[tauri::command]
-async fn upload_remote_file(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    base_url: String,
-    remote_dir: String,
-    file_name: String,
+async fn upload_bytes_to_remote(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    base_url: &str,
+    remote_dir: &str,
+    file_name: &str,
     bytes: Vec<u8>,
-    username: Option<String>,
-    password: Option<String>,
+    username: Option<&str>,
+    password: Option<&str>,
 ) -> Result<UploadResult, String> {
-    let base = normalize_url(&base_url);
+    let base = normalize_url(base_url);
     let origin = extract_origin(&base);
     let clean_dir = remote_dir.trim_matches('/');
     let encoded_dir = encode_query_val(clean_dir);
-    let remote_path = join_remote_path(clean_dir, &file_name);
+    let remote_path = join_remote_path(clean_dir, file_name);
     let total = bytes.len();
 
     let _ = app.emit(
         "transfer-progress",
         TransferProgress {
             kind: "upload".to_string(),
-            file_name: file_name.clone(),
+            file_name: file_name.to_string(),
             bytes_done: 0,
             total_bytes: Some(total as u64),
             speed_bps: 0.0,
@@ -1231,14 +1612,27 @@ async fn upload_remote_file(
     let up_url = format!("{origin}/up?d={encoded_dir}");
     let started = Instant::now();
 
+    let emit_done = |speed_bps: f64| {
+        let _ = app.emit(
+            "transfer-progress",
+            TransferProgress {
+                kind: "upload".to_string(),
+                file_name: file_name.to_string(),
+                bytes_done: total as u64,
+                total_bytes: Some(total as u64),
+                speed_bps,
+                done: true,
+            },
+        );
+    };
+
     if let Ok(resp) = apply_basic_auth(
-        state
-            .file_client
+        client
             .post(&up_url)
             .header(reqwest::header::CONTENT_TYPE, &content_type)
             .body(body.clone()),
-        username.as_deref(),
-        password.as_deref(),
+        username,
+        password,
     )
     .send()
     .await
@@ -1249,17 +1643,7 @@ async fn upload_remote_file(
         if resp.status().is_success() || resp.status().is_redirection() {
             let secs = started.elapsed().as_secs_f64().max(0.001);
             let speed_bps = total as f64 / secs;
-            let _ = app.emit(
-                "transfer-progress",
-                TransferProgress {
-                    kind: "upload".to_string(),
-                    file_name: file_name.clone(),
-                    bytes_done: total as u64,
-                    total_bytes: Some(total as u64),
-                    speed_bps,
-                    done: true,
-                },
-            );
+            emit_done(speed_bps);
             return Ok(UploadResult {
                 message: format!("Uploaded {file_name}"),
                 bytes: total,
@@ -1270,13 +1654,12 @@ async fn upload_remote_file(
 
     for endpoint in [format!("{base}/upload"), format!("{base}/api/upload")] {
         if let Ok(resp) = apply_basic_auth(
-            state
-                .file_client
+            client
                 .post(&endpoint)
                 .header(reqwest::header::CONTENT_TYPE, &content_type)
                 .body(body.clone()),
-            username.as_deref(),
-            password.as_deref(),
+            username,
+            password,
         )
         .send()
         .await
@@ -1284,17 +1667,7 @@ async fn upload_remote_file(
             if resp.status().is_success() {
                 let secs = started.elapsed().as_secs_f64().max(0.001);
                 let speed_bps = total as f64 / secs;
-                let _ = app.emit(
-                    "transfer-progress",
-                    TransferProgress {
-                        kind: "upload".to_string(),
-                        file_name: file_name.clone(),
-                        bytes_done: total as u64,
-                        total_bytes: Some(total as u64),
-                        speed_bps,
-                        done: true,
-                    },
-                );
+                emit_done(speed_bps);
                 return Ok(UploadResult {
                     message: format!("Uploaded {file_name}"),
                     bytes: total,
@@ -1306,9 +1679,9 @@ async fn upload_remote_file(
 
     let put_url = format!("{base}/{}", encode_query_val(&remote_path));
     let resp = apply_basic_auth(
-        state.file_client.put(&put_url).body(bytes),
-        username.as_deref(),
-        password.as_deref(),
+        client.put(&put_url).body(bytes),
+        username,
+        password,
     )
     .send()
     .await
@@ -1317,17 +1690,7 @@ async fn upload_remote_file(
     if resp.status().is_success() {
         let secs = started.elapsed().as_secs_f64().max(0.001);
         let speed_bps = total as f64 / secs;
-        let _ = app.emit(
-            "transfer-progress",
-            TransferProgress {
-                kind: "upload".to_string(),
-                file_name: file_name.clone(),
-                bytes_done: total as u64,
-                total_bytes: Some(total as u64),
-                speed_bps,
-                done: true,
-            },
-        );
+        emit_done(speed_bps);
         Ok(UploadResult {
             message: format!("Uploaded {file_name}"),
             bytes: total,
@@ -1336,6 +1699,30 @@ async fn upload_remote_file(
     } else {
         Err(format!("Upload returned HTTP {}", resp.status().as_u16()))
     }
+}
+
+#[tauri::command]
+async fn upload_remote_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    base_url: String,
+    remote_dir: String,
+    file_name: String,
+    bytes: Vec<u8>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<UploadResult, String> {
+    upload_bytes_to_remote(
+        &app,
+        &state.file_client,
+        &base_url,
+        &remote_dir,
+        &file_name,
+        bytes,
+        username.as_deref(),
+        password.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -2048,6 +2435,11 @@ async fn wake_samsung_storage(state: State<'_, AppState>, host_url: String) -> R
         }
     }
 
+    let target_host = reqwest::Url::parse(&base)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| "100.94.14.87".to_string());
+
     let ssh_res = tokio::task::spawn_blocking(move || {
         let mut cmd = Command::new("ssh");
         cmd.args([
@@ -2057,7 +2449,7 @@ async fn wake_samsung_storage(state: State<'_, AppState>, host_url: String) -> R
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=4",
-            "100.94.14.87",
+            &target_host,
             "pgrep -f phone_cloud.py >/dev/null || nohup python3 ~/phone_cloud.py >/dev/null 2>&1 &",
         ]);
         #[cfg(target_os = "windows")]
@@ -2164,8 +2556,11 @@ PY"#;
 }
 
 #[tauri::command]
-async fn samsung_live_stats(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let response = state.health_client.get("http://100.94.14.87:8005/").send().await.map_err(|e| e.to_string())?;
+async fn samsung_live_stats(state: State<'_, AppState>, base_url: Option<String>) -> Result<serde_json::Value, String> {
+    let root = base_url
+        .map(|u| format!("{}/", normalize_url(&u)))
+        .unwrap_or_else(|| "http://100.94.14.87:8005/".to_string());
+    let response = state.health_client.get(&root).send().await.map_err(|e| e.to_string())?;
     let html = response.error_for_status().map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
     let body = html.split("</style>").last().unwrap_or(&html);
     let mut text = String::new();
@@ -2258,7 +2653,19 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     Ok(())
 }
 
+fn query_param(target_path: &str, key: &str) -> Option<String> {
+    let (_, query) = target_path.split_once('?')?;
+    let prefix = format!("{key}=");
+    for pair in query.split('&') {
+        if let Some(val) = pair.strip_prefix(&prefix) {
+            return Some(percent_decode_basic(&val.replace('+', "%20")));
+        }
+    }
+    None
+}
+
 fn start_media_proxy(
+    app: AppHandle,
     client: reqwest::Client,
     auth_map: Arc<RwLock<HashMap<String, (String, String)>>>,
     port_store: Arc<AtomicU16>,
@@ -2279,40 +2686,127 @@ fn start_media_proxy(
             let Ok((mut socket, _)) = listener.accept().await else {
                 continue;
             };
+            let app = app.clone();
             let client = client.clone();
             let auth_map = auth_map.clone();
             tokio::spawn(async move {
-                let mut buf = vec![0u8; 8192];
-                let Ok(n) = socket.read(&mut buf).await else {
-                    return;
-                };
-                if n == 0 {
+                let mut raw_buf = Vec::with_capacity(8192);
+                let mut tmp = [0u8; 4096];
+                let header_end;
+                loop {
+                    let Ok(n) = socket.read(&mut tmp).await else {
+                        return;
+                    };
+                    if n == 0 {
+                        return;
+                    }
+                    raw_buf.extend_from_slice(&tmp[..n]);
+                    if let Some(pos) = raw_buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        header_end = pos + 4;
+                        break;
+                    }
+                    if raw_buf.len() > 65536 {
+                        return;
+                    }
+                }
+
+                let head_str = String::from_utf8_lossy(&raw_buf[..header_end]);
+                let mut lines = head_str.lines();
+                let first_line = lines.next().unwrap_or("");
+                let mut parts = first_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let target_path = parts.next().unwrap_or("");
+
+                if method.eq_ignore_ascii_case("OPTIONS") {
+                    let _ = socket
+                        .write_all(b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
                     return;
                 }
-                let req_str = String::from_utf8_lossy(&buf[..n]);
-                let mut lines = req_str.lines();
-                let first_line = lines.next().unwrap_or("");
-                let target_path = first_line.split_whitespace().nth(1).unwrap_or("");
-                let Some(raw_url) = target_path
-                    .split("url=")
-                    .nth(1)
-                    .map(|s| s.split('&').next().unwrap_or(s))
-                else {
+
+                let mut range_hdr: Option<String> = None;
+                let mut content_length: usize = 0;
+                for line in lines {
+                    if let Some((k, v)) = line.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("range") {
+                            range_hdr = Some(v.trim().to_string());
+                        } else if k.trim().eq_ignore_ascii_case("content-length") {
+                            content_length = v.trim().parse::<usize>().unwrap_or(0);
+                        }
+                    }
+                }
+
+                if method.eq_ignore_ascii_case("POST") && target_path.starts_with("/upload") {
+                    let Some(base_url) = query_param(target_path, "base_url") else {
+                        let _ = socket
+                            .write_all(b"HTTP/1.1 400 Bad Request\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\n\r\n")
+                            .await;
+                        return;
+                    };
+                    let remote_dir = query_param(target_path, "remote_dir").unwrap_or_default();
+                    let file_name = query_param(target_path, "file_name").unwrap_or_else(|| "upload.bin".to_string());
+
+                    let mut body_bytes = Vec::with_capacity(content_length);
+                    body_bytes.extend_from_slice(&raw_buf[header_end..]);
+                    while body_bytes.len() < content_length {
+                        let mut chunk = vec![0u8; 65536];
+                        match socket.read(&mut chunk).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                let needed = content_length - body_bytes.len();
+                                body_bytes.extend_from_slice(&chunk[..n.min(needed)]);
+                            }
+                        }
+                    }
+
+                    let origin = extract_origin(&normalize_url(&base_url));
+                    let creds = auth_map.read().await.get(&origin).cloned();
+                    let (u, p) = match creds {
+                        Some((u, p)) => (Some(u), Some(p)),
+                        None => (None, None),
+                    };
+
+                    let res = upload_bytes_to_remote(
+                        &app,
+                        &client,
+                        &base_url,
+                        &remote_dir,
+                        &file_name,
+                        body_bytes,
+                        u.as_deref(),
+                        p.as_deref(),
+                    )
+                    .await;
+
+                    let (status_line, json_body) = match res {
+                        Ok(up) => (
+                            "HTTP/1.1 200 OK",
+                            serde_json::to_string(&up).unwrap_or_else(|_| "{}".to_string()),
+                        ),
+                        Err(err) => (
+                            if err == "AUTH_REQUIRED" {
+                                "HTTP/1.1 401 Unauthorized"
+                            } else {
+                                "HTTP/1.1 502 Bad Gateway"
+                            },
+                            serde_json::json!({ "error": err }).to_string(),
+                        ),
+                    };
+                    let resp_str = format!(
+                        "{status_line}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        json_body.len(),
+                        json_body
+                    );
+                    let _ = socket.write_all(resp_str.as_bytes()).await;
+                    return;
+                }
+
+                let Some(decoded_url) = query_param(target_path, "url") else {
                     let _ = socket
                         .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
                         .await;
                     return;
                 };
-
-                let decoded_url = percent_decode_basic(raw_url);
-                let mut range_hdr: Option<String> = None;
-                for line in lines {
-                    if let Some((k, v)) = line.split_once(':') {
-                        if k.trim().eq_ignore_ascii_case("range") {
-                            range_hdr = Some(v.trim().to_string());
-                        }
-                    }
-                }
 
                 let origin = extract_origin(&decoded_url);
                 let creds = auth_map.read().await.get(&origin).cloned();
@@ -2390,16 +2884,19 @@ fn start_media_proxy(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let health_client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(HEALTH_TIMEOUT_MS))
+        .connect_timeout(Duration::from_millis(HEALTH_TIMEOUT_MS))
+        .timeout(Duration::from_millis(HEALTH_TIMEOUT_MS + 500))
         .build()
         .expect("Failed to build health HTTP client");
 
     let file_client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(FILE_TIMEOUT_SECS))
+        .connect_timeout(Duration::from_secs(FILE_CONNECT_TIMEOUT_SECS))
+        .read_timeout(Duration::from_secs(FILE_READ_TIMEOUT_SECS))
         .build()
         .expect("Failed to build file HTTP client");
 
     let chat_client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(CHAT_TIMEOUT_SECS))
         .build()
         .expect("Failed to build chat HTTP client");
@@ -2412,7 +2909,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .setup(move |app| {
-            start_media_proxy(proxy_client, proxy_auth, proxy_port);
+            start_media_proxy(app.handle().clone(), proxy_client, proxy_auth, proxy_port);
             #[cfg(windows)]
             start_pixel_gateway(app);
             Ok(())
@@ -2427,6 +2924,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_media_proxy_port,
             check_storage_online,
+            get_storage_overview,
+            get_gateway_info,
             reveal_in_explorer,
             ai_hardware_stats,
             llama_chat_ready,

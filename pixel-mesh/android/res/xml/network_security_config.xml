@@ -1,6 +1,8 @@
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
+    <base-config cleartextTrafficPermitted="true" />
     <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
         <domain>100.101.38.17</domain>
         <domain>100.126.122.104</domain>
         <domain>100.94.14.87</domain>

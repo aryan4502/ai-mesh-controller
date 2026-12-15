@@ -13,7 +13,9 @@ $keyFile = Join-Path $keyDirectory 'pixel-mesh.p12'
 if (!$env:PIXEL_MESH_SIGN_PASSWORD) {
     $passwordFile = Join-Path $keyDirectory 'password'
     if (!(Test-Path -LiteralPath $passwordFile)) {
-        [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)) | Set-Content -LiteralPath $passwordFile -NoNewline
+        $rngBytes = New-Object byte[] 24
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($rngBytes)
+        ([BitConverter]::ToString($rngBytes) -replace '-', '') | Set-Content -LiteralPath $passwordFile -NoNewline
     }
     $env:PIXEL_MESH_SIGN_PASSWORD = Get-Content -LiteralPath $passwordFile -Raw
 }

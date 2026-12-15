@@ -80,6 +80,9 @@ const state = {
   busyChat: false,
   statsTimer: null,
   debugLogs: [],
+  storageOverviewById: {},
+  gatewayInfo: null,
+  macVaultOnline: false,
 };
 
 const els = {
@@ -110,6 +113,17 @@ const els = {
   homeMacModelSelect: document.getElementById("home-mac-model-select"),
   openMacCloudBtn: document.getElementById("open-mac-cloud-btn"),
   openMacAiBtn: document.getElementById("open-mac-ai-btn"),
+  homeSamsungStorageText: document.getElementById("home-samsung-storage-text"),
+  homeSamsungStorageBar: document.getElementById("home-samsung-storage-bar"),
+  homeMacStorageText: document.getElementById("home-mac-storage-text"),
+  homeMacStorageBar: document.getElementById("home-mac-storage-bar"),
+  homeSamsungSettingsBtn: document.getElementById("home-samsung-settings-btn"),
+  homeMacSettingsBtn: document.getElementById("home-mac-settings-btn"),
+  winGwLed: document.getElementById("win-gw-led"),
+  winGwTitle: document.getElementById("win-gw-title"),
+  winGwSub: document.getElementById("win-gw-sub"),
+  winPairCode: document.getElementById("win-pair-code"),
+  copyPairCodeBtn: document.getElementById("copy-pair-code-btn"),
 
   msiLed: document.getElementById("msi-led"),
   msiStatusText: document.getElementById("msi-status-text"),
@@ -319,43 +333,101 @@ function updateHardwarePolling(nodeId) {
   sample();
 }
 
+function applyStorageMeter(textEl, barEl, storage, fallbackText) {
+  if (!textEl || !barEl) return;
+  if (!storage || !storage.total_bytes) {
+    textEl.textContent = fallbackText || "Storage unavailable";
+    barEl.style.width = "0%";
+    barEl.className = "storage-meter-fill";
+    return;
+  }
+  const pct = Math.min(100, Math.max(0, Math.round((storage.used_bytes / storage.total_bytes) * 100)));
+  textEl.textContent = `${formatBytes(storage.free_bytes)} free · ${formatBytes(storage.used_bytes)} / ${formatBytes(storage.total_bytes)} (${pct}%)`;
+  barEl.style.width = `${pct}%`;
+  barEl.className = `storage-meter-fill${pct >= 90 ? " crit" : pct >= 75 ? " warn" : ""}`;
+}
+
+function renderGatewayStrip(info) {
+  if (!info) return;
+  state.gatewayInfo = info;
+  if (els.winPairCode) els.winPairCode.textContent = info.pairing_code || "—";
+  if (els.winGwLed) els.winGwLed.classList.toggle("online", Boolean(info.gateway_running));
+  const disk = info.windows_storage;
+  const diskText = disk ? `${formatBytes(disk.free_bytes)} free / ${formatBytes(disk.total_bytes)}` : "Local disk ready";
+  if (!info.tailscale_ip) {
+    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Gateway · Tailscale disconnected";
+    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · Connect Tailscale on Windows to reach Mac & Phone`;
+  } else if (!info.node_available) {
+    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Gateway · Node.js not found";
+    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · Install Node.js 22+ to host Phone Gateway (${info.tailscale_ip}:8791)`;
+  } else if (info.gateway_running) {
+    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Phone Gateway · Connected";
+    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · ${info.tailscale_ip}:8791`;
+  } else {
+    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Phone Gateway · Starting…";
+    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · ${info.tailscale_ip}:8791`;
+  }
+}
+
 async function pingMesh() {
   const enabled = state.nodes.filter((n) => n.enabled !== false && n.id !== "msi-workstation");
   const msi = pollMsiState();
 
-  const samsungTarget = getStorageTarget("samsung-storage");
-  const macTarget = getStorageTarget("macbook-vault");
-  if (samsungTarget) {
-    invoke("check_storage_online", { baseUrl: samsungTarget.base_url })
-      .then((up) => {
-        if (els.samsungLed) els.samsungLed.classList.toggle("online", Boolean(up));
+  const overviewPromise = invoke("get_storage_overview", { targets: state.storageTargets })
+    .then((list) => {
+      for (const item of list || []) {
+        state.storageOverviewById[item.id] = item;
+      }
+      const sam = state.storageOverviewById["samsung-storage"];
+      if (sam) {
+        if (els.samsungLed) els.samsungLed.classList.toggle("online", Boolean(sam.online));
         if (els.samsungStatusPill) {
-          els.samsungStatusPill.className = up ? "pill pill-online" : "pill";
-          els.samsungStatusPill.textContent = up ? "Connected" : "Offline";
+          els.samsungStatusPill.className = sam.online ? "pill pill-online" : "pill";
+          els.samsungStatusPill.textContent = sam.online ? "Connected" : "Offline";
         }
-      })
-      .catch(() => {});
-  }
-  if (macTarget) {
-    invoke("check_storage_online", { baseUrl: macTarget.base_url })
-      .then((up) => {
-        if (els.macCloudLed) els.macCloudLed.classList.toggle("online", Boolean(up));
-      })
-      .catch(() => {});
-  }
+        applyStorageMeter(
+          els.homeSamsungStorageText,
+          els.homeSamsungStorageBar,
+          sam.storage,
+          sam.online ? (sam.ram ? `Online · RAM ${sam.ram}` : "Connected · Tap Open storage") : "Offline · Check Tailscale & Termux"
+        );
+      }
+      const mac = state.storageOverviewById["macbook-vault"];
+      if (mac) {
+        state.macVaultOnline = Boolean(mac.online);
+        if (els.macCloudLed) els.macCloudLed.classList.toggle("online", Boolean(mac.online));
+        if (mac.storage) {
+          applyStorageMeter(els.homeMacStorageText, els.homeMacStorageBar, mac.storage, "");
+        } else if (!mac.online) {
+          applyStorageMeter(
+            els.homeMacStorageText,
+            els.homeMacStorageBar,
+            null,
+            state.healthById["macbook-air"]?.online ? "Vault paused while MacBook AI runs" : "Offline · Check Tailscale"
+          );
+        }
+      }
+      renderHomeStatus();
+    })
+    .catch(() => {});
 
-  if (enabled.length === 0) return msi;
-  try {
-    const results = await invoke("check_mesh_health", { nodes: enabled });
-    for (const r of results) {
-      state.healthById[r.id] = r;
+  const gwPromise = invoke("get_gateway_info")
+    .then(renderGatewayStrip)
+    .catch(() => {});
+
+  if (enabled.length > 0) {
+    try {
+      const results = await invoke("check_mesh_health", { nodes: enabled });
+      for (const r of results) {
+        state.healthById[r.id] = r;
+      }
+      renderHomeStatus();
+      renderAiStatus();
+    } catch (err) {
+      logDebug(`Health check error: ${err}`);
     }
-    renderHomeStatus();
-    renderAiStatus();
-  } catch (err) {
-    logDebug(`Health check error: ${err}`);
   }
-  await msi;
+  await Promise.allSettled([msi, overviewPromise, gwPromise]);
 }
 
 let msiProbe;
@@ -420,7 +492,13 @@ async function refreshMacMeshStatus() {
         els.homeMacVaultTag.classList.toggle("is-on", up);
         if (els.macCloudLed) els.macCloudLed.classList.toggle("online", up);
       }
-      if (res.disk) els.statDisk.textContent = res.disk;
+      if (res.disk) {
+        els.statDisk.textContent = res.disk;
+        const macOv = state.storageOverviewById["macbook-vault"];
+        if (!macOv?.storage && els.homeMacStorageText) {
+          els.homeMacStorageText.textContent = `Disk: ${res.disk}`;
+        }
+      }
       if (res.ram) els.statRam.textContent = res.ram;
       if (res.temp) {
         els.statTemp.textContent = res.fan ? `${res.temp} · ${res.fan}` : res.temp;
@@ -437,15 +515,24 @@ async function refreshMacMeshStatus() {
 
 function renderHomeStatus() {
   const macH = state.healthById["macbook-air"];
+  const macOv = state.storageOverviewById["macbook-vault"];
+  const vaultUp = Boolean(macOv?.online || state.macVaultOnline);
   if (els.macAiLed) els.macAiLed.classList.toggle("online", Boolean(macH?.online));
+  if (els.macCloudLed) els.macCloudLed.classList.toggle("online", vaultUp);
   els.openMacAiBtn.textContent = macH?.online ? "Open chat" : "Start AI";
   document.getElementById("mac-stop-home-btn").classList.toggle("hidden", !macH?.online);
   if (macH?.online) {
+    els.macbookHealthPill.className = "pill";
+    els.macbookHealthPill.textContent = "Vault paused (AI on)";
+  } else if (macOv?.auth_required) {
     els.macbookHealthPill.className = "pill pill-online";
-    els.macbookHealthPill.textContent = "Vault paused";
+    els.macbookHealthPill.textContent = "Connected (Login)";
+  } else if (vaultUp) {
+    els.macbookHealthPill.className = "pill pill-online";
+    els.macbookHealthPill.textContent = "Connected";
   } else {
     els.macbookHealthPill.className = "pill";
-    els.macbookHealthPill.textContent = "Vault mode";
+    els.macbookHealthPill.textContent = "Offline";
   }
 
   const phase = state.msiCommand || state.msiPhase;
@@ -490,23 +577,29 @@ async function openStorage(targetId) {
   renderBreadcrumbs("");
 
   if (isMac) {
-    setStatusLog("Ensuring MacBook Vault mode is active...");
-    els.fileList.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-title">Starting MacBook Cloud Vault</div>
-        <p class="empty-desc">Switching MacBook to vault-only mode over Tailscale SSH...</p>
-      </div>
-    `;
-    const modeRes = await invoke("macbook_mode", { modeArg: "vault-only" });
-    if (modeRes.ok) {
-      els.vaultModePill.textContent = "vault-only";
-      els.vaultModePill.className = "pill pill-online";
-      els.meshModePill.textContent = "Mac: vault-only";
-      setStatusLog("MacBook Cloud Vault is active.", modeRes.output);
+    setStatusLog("Connecting to MacBook Cloud...");
+    const alreadyOnline = await invoke("check_storage_online", { baseUrl: target.base_url }).catch(() => false);
+    if (!alreadyOnline) {
+      els.fileList.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">Starting MacBook Cloud Vault</div>
+          <p class="empty-desc">Switching MacBook to vault-only mode over Tailscale SSH...</p>
+        </div>
+      `;
+      const modeRes = await invoke("macbook_mode", { modeArg: "vault-only" });
+      if (modeRes.ok) {
+        els.vaultModePill.textContent = "vault-only";
+        els.vaultModePill.className = "pill pill-online";
+        els.meshModePill.textContent = "Mac: vault-only";
+        setStatusLog("MacBook Cloud Vault is active.", modeRes.output);
+      } else {
+        setStatusLog("Could not reach MacBook via SSH; trying HTTP directly...", modeRes.output);
+      }
     } else {
-      setStatusLog("Could not switch MacBook to vault-only.", modeRes.output);
+      els.vaultModePill.textContent = "online";
+      els.vaultModePill.className = "pill pill-online";
     }
-    await refreshMacMeshStatus();
+    refreshMacMeshStatus();
     stopStatsPolling();
     state.statsTimer = setInterval(refreshMacMeshStatus, 10000);
   } else {
@@ -650,6 +743,18 @@ async function loadRemoteDirectory(path) {
       password: target.password || null,
     });
     state.currentEntries = listing.entries || [];
+    if (listing.storage) {
+      state.storageOverviewById[target.id] = {
+        ...(state.storageOverviewById[target.id] || { id: target.id }),
+        online: true,
+        storage: listing.storage,
+      };
+      if (target.id === "samsung-storage") {
+        applyStorageMeter(els.homeSamsungStorageText, els.homeSamsungStorageBar, listing.storage, "");
+      } else if (target.id === "macbook-vault") {
+        applyStorageMeter(els.homeMacStorageText, els.homeMacStorageBar, listing.storage, "");
+      }
+    }
     renderFileList(state.currentEntries, target);
     setStatusLog(`Loaded ${state.currentEntries.length} item(s) in /${path || ""}.`);
   } catch (err) {
@@ -1459,7 +1564,7 @@ async function refreshSamsungStorage(target) {
   const free = document.getElementById('samsung-free');
   used.textContent = free.textContent = 'Checking…';
   try {
-    const info = await invoke('samsung_live_stats');
+    const info = await invoke('samsung_live_stats', { baseUrl: target?.base_url || null });
     used.textContent = info.used || 'Unavailable';
     free.textContent = info.free || 'Unavailable';
     document.getElementById('samsung-total').textContent = info.total || 'Unavailable';
@@ -1743,9 +1848,41 @@ els.fileFilterInput.addEventListener("input", (e) => {
   if (target) renderFileList(state.currentEntries, target);
 });
 
-els.storageUploadBtn.addEventListener("click", () => els.uploadFileInput.click());
-els.uploadFileInput.addEventListener("change", async (e) => {
-  const files = Array.from(e.target.files || []);
+function streamUploadViaProxy(baseUrl, remoteDir, file) {
+  return new Promise((resolve, reject) => {
+    const started = performance.now();
+    const url = `http://127.0.0.1:${state.mediaProxyPort}/upload?base_url=${encodeURIComponent(baseUrl)}&remote_dir=${encodeURIComponent(remoteDir)}&file_name=${encodeURIComponent(file.name)}`;
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) {
+        const secs = Math.max(0.001, (performance.now() - started) / 1000);
+        updateTransferBar({
+          kind: "upload",
+          file_name: file.name,
+          bytes_done: ev.loaded,
+          total_bytes: ev.total,
+          speed_bps: ev.loaded / secs,
+          done: false,
+        });
+      }
+    };
+    xhr.onload = () => {
+      try {
+        const data = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(data.error || `Upload HTTP ${xhr.status}`));
+      } catch {
+        if (xhr.status >= 200 && xhr.status < 300) resolve({ bytes: file.size, speed_bps: 0 });
+        else reject(new Error(`Upload HTTP ${xhr.status}`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Local upload proxy connection failed"));
+    xhr.send(file);
+  });
+}
+
+async function uploadFilesToActiveStorage(files) {
   const target = getStorageTarget(state.activeStorageId);
   if (!files.length || !target) return;
 
@@ -1754,21 +1891,29 @@ els.uploadFileInput.addEventListener("change", async (e) => {
   els.storageUploadBtn.textContent = "Uploading...";
   let uploadingName = files[0].name;
   try {
+    if (!state.mediaProxyPort) {
+      state.mediaProxyPort = await invoke("get_media_proxy_port").catch(() => 0);
+    }
     for (const file of files) {
       uploadingName = file.name;
       updateTransferBar({ kind: "upload", file_name: file.name, bytes_done: 0, total_bytes: file.size });
-      const buffer = await file.arrayBuffer();
-      const bytes = Array.from(new Uint8Array(buffer));
-      const res = await invoke("upload_remote_file", {
-        baseUrl,
-        remoteDir: state.filesPath,
-        fileName: file.name,
-        bytes,
-        username: target.username || null,
-        password: target.password || null,
-      });
+      let res;
+      if (state.mediaProxyPort > 0) {
+        res = await streamUploadViaProxy(baseUrl, state.filesPath, file);
+      } else {
+        const buffer = await file.arrayBuffer();
+        const bytes = Array.from(new Uint8Array(buffer));
+        res = await invoke("upload_remote_file", {
+          baseUrl,
+          remoteDir: state.filesPath,
+          fileName: file.name,
+          bytes,
+          username: target.username || null,
+          password: target.password || null,
+        });
+      }
       setStatusLog(
-        `Uploaded ${file.name} (${formatBytes(res.bytes)}) at ${formatSpeed(res.speed_bps)}.`
+        `Uploaded ${file.name} (${formatBytes(res.bytes || file.size)}) at ${formatSpeed(res.speed_bps)}.`
       );
     }
     await loadRemoteDirectory(state.filesPath);
@@ -1780,6 +1925,26 @@ els.uploadFileInput.addEventListener("change", async (e) => {
     els.storageUploadBtn.disabled = false;
     els.storageUploadBtn.textContent = "Upload";
   }
+}
+
+els.storageUploadBtn.addEventListener("click", () => els.uploadFileInput.click());
+els.uploadFileInput.addEventListener("change", (e) => {
+  uploadFilesToActiveStorage(Array.from(e.target.files || []));
+});
+els.fileList?.addEventListener("dragover", (e) => {
+  if (e.dataTransfer?.types?.includes("Files")) {
+    e.preventDefault();
+    els.fileList.classList.add("drag-over");
+  }
+});
+els.fileList?.addEventListener("dragleave", () => {
+  els.fileList.classList.remove("drag-over");
+});
+els.fileList?.addEventListener("drop", (e) => {
+  e.preventDefault();
+  els.fileList.classList.remove("drag-over");
+  const files = Array.from(e.dataTransfer?.files || []);
+  if (files.length) uploadFilesToActiveStorage(files);
 });
 
 els.storageMkdirBtn.addEventListener("click", () => openPromptModal({ kind: "mkdir" }));
@@ -1835,8 +2000,8 @@ els.authForm.addEventListener("submit", async (e) => {
   await loadRemoteDirectory(state.filesPath);
 });
 
-els.storageEditBtn.addEventListener("click", () => {
-  const target = getStorageTarget(state.activeStorageId);
+function openStorageSettings(targetId) {
+  const target = getStorageTarget(targetId);
   if (!target) return;
   els.storageEditId.value = target.id;
   els.storageEditLabel.value = target.label;
@@ -1846,6 +2011,18 @@ els.storageEditBtn.addEventListener("click", () => {
   els.storageEditLocked.checked = target.locked !== false;
   els.storageModal.classList.remove("hidden");
   els.storageEditUrl.focus();
+}
+
+els.storageEditBtn.addEventListener("click", () => openStorageSettings(state.activeStorageId));
+els.homeSamsungSettingsBtn?.addEventListener("click", () => openStorageSettings("samsung-storage"));
+els.homeMacSettingsBtn?.addEventListener("click", () => openStorageSettings("macbook-vault"));
+els.copyPairCodeBtn?.addEventListener("click", async () => {
+  const code = state.gatewayInfo?.pairing_code || els.winPairCode?.textContent || "";
+  if (!code || code === "—") return;
+  await navigator.clipboard.writeText(code).catch(() => {});
+  els.copyPairCodeBtn.textContent = "Copied";
+  setStatusLog("Phone pairing code copied to clipboard.");
+  setTimeout(() => { els.copyPairCodeBtn.textContent = "Copy"; }, 1400);
 });
 els.closeStorageBtn.addEventListener("click", () => els.storageModal.classList.add("hidden"));
 els.cancelStorageBtn.addEventListener("click", () => els.storageModal.classList.add("hidden"));
@@ -1863,7 +2040,11 @@ els.storageForm.addEventListener("submit", async (e) => {
   els.storageTitle.textContent = target.label;
   els.storageUrlLabel.textContent = target.base_url;
   renderHomeStatus();
-  loadRemoteDirectory("");
+  if (state.currentView === "storage") {
+    loadRemoteDirectory("");
+  } else {
+    pingMesh();
+  }
   setStatusLog(`Saved ${target.label}.`);
 });
 
