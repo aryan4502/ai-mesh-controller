@@ -18,6 +18,27 @@
   #status:empty { display: none; }
   #status:not(:empty) { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #44474a; border-radius: 10px; background: #1a1c1e; font-size: 13px; color: #f4f4f2; }
 
+  .onboard-card {
+    margin-top: 22px; padding: 24px 20px; border-radius: 16px;
+    background: #1a1c1e; border: 1px solid #323538;
+    display: flex; flex-direction: column; gap: 16px; text-align: center;
+  }
+  .onboard-icon {
+    width: 60px; height: 60px; margin: 0 auto; border-radius: 16px;
+    background: #25282c; border: 1px solid #3b3f45;
+    display: grid; place-items: center; font-size: 28px;
+  }
+  .onboard-card h2 { margin: 0; font-size: 20px; color: #f4f4f2; }
+  .onboard-steps {
+    text-align: left; margin: 0; padding: 14px 16px 14px 32px;
+    background: #131517; border: 1px solid #2b2e33; border-radius: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    font-size: 13px; color: #c8cacf; line-height: 1.45;
+  }
+  .onboard-actions { display: flex; flex-direction: column; gap: 8px; }
+  .onboard-row { display: flex; gap: 8px; }
+  .onboard-row button { flex: 1; }
+
   .storage-group, #entries { background: #1a1c1e; border: 1px solid #323538; border-radius: 14px; overflow: hidden; }
   .storage-group .device {
     display: flex; align-items: center; gap: 13px; width: 100%; min-height: 78px;
@@ -36,20 +57,14 @@
   .device-text { display: block; min-width: 0; flex: 1; }
   .device-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .device-text strong { display: inline-flex; align-items: center; color: #f3f3f0; font-size: 15.5px; font-weight: 650; }
-  .device-badge { font-size: 11px; font-weight: 600; color: #9ea2a8; white-space: nowrap; }
+  .device-badge { font-size: 11px; font-weight: 600; color: #f87171; white-space: nowrap; }
   .device-badge.online { color: #4ade80; }
+  .device-badge.checking { color: #9ea2a8; }
   .device-text small { display: block; margin-top: 3px; color: #b5b7b4; font-size: 12px; }
   .cap-bar { margin-top: 7px; height: 4px; border-radius: 999px; background: #2c2f33; overflow: hidden; }
   .cap-fill { height: 100%; width: 0%; border-radius: 999px; background: #22c55e; transition: width .25s ease; }
   .cap-fill.warn { background: #f59e0b; }
   .cap-fill.crit { background: #ef4444; }
-
-  .qr-tip-card {
-    margin-top: 16px; padding: 13px 14px; border-radius: 13px;
-    background: #17191b; border: 1px solid #2d3034;
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  }
-  .qr-tip-card p { font-size: 12.5px; color: #c0c2c7; line-height: 1.4; }
 
   .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   button, a, .button { color: inherit; font: inherit; text-decoration: none; }
@@ -61,11 +76,13 @@
   button:active { opacity: 0.78; }
   button:disabled { opacity: 0.45; }
   .btn-sm { min-height: 33px !important; padding: 5px 10px !important; font-size: 12px !important; }
+  .btn-lg { min-height: 46px !important; font-size: 15px !important; }
   .btn-primary { background: #efefeb !important; border-color: transparent !important; color: #151617 !important; font-weight: 700 !important; }
   .btn-danger { background: rgba(239,68,68,0.16) !important; border-color: rgba(239,68,68,0.4) !important; color: #fca5a5 !important; }
 
-  .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #64748b; margin-right: 7px; vertical-align: middle; flex: none; }
+  .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 7px; vertical-align: middle; flex: none; }
   .status-dot.online { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, .8); }
+  .status-dot.checking { background: #64748b; }
 
   /* Files view */
   .section-head { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 10px; gap: 8px; }
@@ -119,9 +136,12 @@
   .dialog-box { background: #1a1c1e; border: 1px solid #323538; border-radius: 14px; padding: 16px; width: 100%; max-width: 390px; display: flex; flex-direction: column; gap: 10px; }
   .dialog-box label { font-size: 12px; color: #b5b7b4; display: flex; flex-direction: column; gap: 4px; }
   .dialog-box input { background: #111213; border: 1px solid #454748; border-radius: 8px; padding: 10px 12px; font-size: 14px; color: #f4f4f2; width: 100%; }
-  .qr-cam-box { position: relative; width: 100%; aspect-ratio: 1; max-height: 280px; border-radius: 12px; overflow: hidden; background: #090a0c; border: 1px solid #323538; display: flex; align-items: center; justify-content: center; }
-  .qr-cam-box video { width: 100%; height: 100%; object-fit: cover; }
-  .qr-frame { position: absolute; inset: 18%; border: 2px solid #22c55e; border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,0.35); pointer-events: none; }
+  .qr-cam-box { position: relative; width: 100%; aspect-ratio: 1; max-height: 270px; border-radius: 12px; overflow: hidden; background: #0c0d0f; border: 1px solid #323538; display: flex; align-items: center; justify-content: center; }
+  .qr-cam-box video { width: 100%; height: 100%; object-fit: cover; display: none; }
+  .qr-cam-box video.live { display: block; }
+  .qr-cam-placeholder { padding: 18px; text-align: center; font-size: 13px; color: #9ea2a8; line-height: 1.45; }
+  .qr-frame { position: absolute; inset: 16%; border: 2px solid #22c55e; border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,0.35); pointer-events: none; display: none; }
+  .qr-frame.live { display: block; }
   .empty { text-align: center; padding: 34px 16px; color: #b5b7b4; font-size: 14px; }
 </style>
 </head>
@@ -151,8 +171,10 @@
   <div class="modal-body" id="dialogBody"></div>
 </div>
 
+<!--JSQR_INLINE-->
+
 <script>
-const DEFAULT_CFG = { winIp: '100.116.73.47', macIp: '100.126.122.104', samsungIp: '100.94.14.87', vaultAuth: '', pairCode: '' };
+const DEFAULT_CFG = { winIp: '', macIp: '', samsungIp: '', vaultAuth: '', pairCode: '', paired: false };
 function loadBridgeConfig() {
   let c = Object.assign({}, DEFAULT_CFG);
   try {
@@ -167,6 +189,7 @@ function loadBridgeConfig() {
       if (b.samsungIp) c.samsungIp = b.samsungIp;
       if (b.vaultAuth) c.vaultAuth = b.vaultAuth;
       if (b.pairCode) c.pairCode = b.pairCode;
+      if (typeof b.paired === 'boolean') c.paired = b.paired;
     } catch (_) {}
   }
   return c;
@@ -193,6 +216,7 @@ let state = {
   selecting: false,
   selected: new Set(),
   search: '',
+  probing: true,
   probe: { samsung: false, macCloud: false, msi: false },
   storageStats: { msi: null, macCloud: null, samsung: null },
   vaultAuth: cfg.vaultAuth || localStorage.getItem('pm_vault_auth') || ''
@@ -230,12 +254,33 @@ window.__meshUploadProgress = function(name, done, total) {
   fill.style.width = pct + '%';
 };
 
+window.__meshOnQrPhoto = function(dataUrl) {
+  const img = new Image();
+  img.onload = async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    if (typeof window.jsQR === 'function') {
+      const code = window.jsQR(imgData.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' });
+      if (code && code.data) {
+        await applyQrPairingPayload(code.data);
+        return;
+      }
+    }
+    setStatus('Could not find a QR code in that photo. Try moving closer or Paste Payload.');
+  };
+  img.src = dataUrl;
+};
+
 function setStatus(msg) {
   const el = document.getElementById('status');
   el.textContent = msg || '';
   if (msg) {
     clearTimeout(el._t);
-    el._t = setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 3400);
+    el._t = setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 3600);
   }
 }
 
@@ -254,9 +299,10 @@ function parseSamsungStatsFromHtml(html) {
 }
 
 async function refreshStorageOverviewStats() {
+  if (!cfg.paired) return;
   const NODES = getNodes();
   const tasks = [];
-  if (state.probe.samsung) {
+  if (state.probe.samsung && cfg.samsungIp) {
     tasks.push((async () => {
       const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', NODES.samsung.base, '', '', ''));
       if (res && res.ok && res.body) {
@@ -264,8 +310,11 @@ async function refreshStorageOverviewStats() {
         if (parsed.totalBytes || parsed.ram) state.storageStats.samsung = parsed;
       }
     })());
+  } else {
+    state.storageStats.samsung = null;
   }
-  if (state.probe.macCloud) {
+
+  if (state.probe.macCloud && cfg.macIp) {
     tasks.push((async () => {
       for (const suffix of ['api/storage', 'storage']) {
         const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', NODES.macCloud.base + suffix, state.vaultAuth, '', ''));
@@ -284,8 +333,11 @@ async function refreshStorageOverviewStats() {
         }
       }
     })());
+  } else {
+    state.storageStats.macCloud = null;
   }
-  if (state.probe.msi) {
+
+  if (state.probe.msi && cfg.winIp) {
     tasks.push((async () => {
       const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', `http://${cfg.winIp}:8791/api/files?path=`, '', '', ''));
       if (res && res.ok && res.body) {
@@ -297,18 +349,24 @@ async function refreshStorageOverviewStats() {
         } catch (_) {}
       }
     })());
+  } else {
+    state.storageStats.msi = null;
   }
+
   await Promise.allSettled(tasks);
   if (state.view === 'home') render();
 }
 
 window.__onProbe = function(map) {
+  state.probing = false;
   state.probe = Object.assign({}, state.probe, map || {});
   refreshStorageOverviewStats();
   if (state.view === 'home') render();
 };
 
 function probeAll() {
+  if (!cfg.paired) return;
+  state.probing = true;
   if (window.MeshBridge) {
     try { MeshBridge.probeNodes(); } catch (_) {}
   }
@@ -318,29 +376,86 @@ function esc(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-function dotCls(ok) {
-  return ok ? 'online' : '';
-}
-
-function renderCapacityBar(stats, fallback) {
-  if (stats && stats.totalBytes > 0) {
+function renderDeviceCard(id, iconCls, title, online, stats, ipText, offlineText) {
+  const dotState = state.probing ? 'checking' : (online ? 'online' : '');
+  const badgeCls = state.probing ? 'checking' : (online ? 'online' : '');
+  const badgeTxt = state.probing ? 'Checking…' : (online ? 'Connected' : 'Not Connected');
+  let bodyHtml = '';
+  if (online && stats && stats.totalBytes > 0) {
     const pct = Math.min(100, Math.max(0, Math.round(((stats.usedBytes || 0) / stats.totalBytes) * 100)));
     const cls = pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : '');
-    return `
+    bodyHtml = `
       <small>${formatSize(stats.freeBytes)} free · ${formatSize(stats.usedBytes)} / ${formatSize(stats.totalBytes)} (${pct}%)</small>
       <div class="cap-bar"><div class="cap-fill ${cls}" style="width:${pct}%"></div></div>
     `;
+  } else if (online) {
+    bodyHtml = `<small>${esc(ipText)} · Tap to open files</small>`;
+  } else if (state.probing) {
+    bodyHtml = `<small>Checking ${esc(ipText)}…</small>`;
+  } else {
+    bodyHtml = `<small>${esc(offlineText)}</small>`;
   }
-  return `<small>${esc(fallback)}</small>`;
+
+  return `
+    <button class="device" onclick="openFiles('${id}')">
+      <i class="device-icon ${iconCls}" aria-hidden="true"></i>
+      <span class="device-text">
+        <span class="device-top">
+          <strong><span class="status-dot ${dotState}"></span>${esc(title)}</strong>
+          <span class="device-badge ${badgeCls}">${badgeTxt}</span>
+        </span>
+        ${bodyHtml}
+      </span>
+    </button>
+  `;
 }
 
 function render() {
   const ws = document.getElementById('workspace');
   const NODES = getNodes();
+
   if (state.view === 'home') {
-    const msiCap = renderCapacityBar(state.storageStats.msi, state.probe.msi ? 'Connected · Tap to browse MSI folders' : `Offline · ${cfg.winIp}:8791`);
-    const macCap = renderCapacityBar(state.storageStats.macCloud, state.probe.macCloud ? 'Connected · MacBook Air vault' : `Offline · ${cfg.macIp}:8005`);
-    const samCap = renderCapacityBar(state.storageStats.samsung, state.probe.samsung ? 'Connected · Phone files' : `Offline · ${cfg.samsungIp}:8005`);
+    if (!cfg.paired) {
+      ws.innerHTML = `
+        <section class="onboard-card">
+          <div class="onboard-icon">📷</div>
+          <h2>Connect to Your Laptop</h2>
+          <p>Scan the QR code on your Windows app to connect <strong>MSI Storage</strong>, <strong>MacBook Cloud</strong>, and <strong>Samsung Storage</strong> automatically.</p>
+          <ol class="onboard-steps">
+            <li>Open <strong>AI Mesh Controller</strong> on your Windows laptop</li>
+            <li>Click <strong>Pair Phone (QR)</strong></li>
+            <li>Tap <strong>Scan QR Code</strong> below and point at the screen</li>
+          </ol>
+          <div class="onboard-actions">
+            <button class="btn-primary btn-lg" onclick="openQrScanner()">Scan QR Code</button>
+            <div class="onboard-row">
+              <button onclick="MeshBridge && MeshBridge.captureQrPhoto && MeshBridge.captureQrPhoto()">Take Photo</button>
+              <button onclick="openSettingsModal()">Manual Setup</button>
+            </div>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const msiCard = renderDeviceCard(
+      'msi', 'drive-icon', 'MSI Storage',
+      state.probe.msi, state.storageStats.msi,
+      `${cfg.winIp}:8791`,
+      `Not connected (${cfg.winIp || 'no IP'} · Check Tailscale & Windows app)`
+    );
+    const macCard = renderDeviceCard(
+      'macCloud', 'laptop-icon', 'MacBook Cloud',
+      state.probe.macCloud, state.storageStats.macCloud,
+      `${cfg.macIp}:8005`,
+      `Not connected (${cfg.macIp || 'no IP'} · Check Tailscale & Vault)`
+    );
+    const samCard = renderDeviceCard(
+      'samsung', 'phone-icon', 'Samsung Storage',
+      state.probe.samsung, state.storageStats.samsung,
+      `${cfg.samsungIp}:8005`,
+      `Not connected (${cfg.samsungIp || 'no IP'} · Check Tailscale & Termux)`
+    );
 
     ws.innerHTML = `
       <section id="home">
@@ -349,41 +464,9 @@ function render() {
           <button class="btn-sm" onclick="probeAll();setStatus('Refreshing devices...');">Refresh</button>
         </div>
         <div class="storage-group">
-          <button class="device" onclick="openFiles('msi')">
-            <i class="device-icon drive-icon" aria-hidden="true"></i>
-            <span class="device-text">
-              <span class="device-top">
-                <strong><span class="status-dot ${dotCls(state.probe.msi)}"></span>MSI Storage</strong>
-                <span class="device-badge ${state.probe.msi ? 'online' : ''}">${state.probe.msi ? 'Connected' : 'Offline'}</span>
-              </span>
-              ${msiCap}
-            </span>
-          </button>
-          <button class="device" onclick="openFiles('macCloud')">
-            <i class="device-icon laptop-icon" aria-hidden="true"></i>
-            <span class="device-text">
-              <span class="device-top">
-                <strong><span class="status-dot ${dotCls(state.probe.macCloud)}"></span>MacBook Cloud</strong>
-                <span class="device-badge ${state.probe.macCloud ? 'online' : ''}">${state.probe.macCloud ? 'Connected' : 'Offline'}</span>
-              </span>
-              ${macCap}
-            </span>
-          </button>
-          <button class="device" onclick="openFiles('samsung')">
-            <i class="device-icon phone-icon" aria-hidden="true"></i>
-            <span class="device-text">
-              <span class="device-top">
-                <strong><span class="status-dot ${dotCls(state.probe.samsung)}"></span>Samsung Storage</strong>
-                <span class="device-badge ${state.probe.samsung ? 'online' : ''}">${state.probe.samsung ? 'Connected' : 'Offline'}</span>
-              </span>
-              ${samCap}
-            </span>
-          </button>
-        </div>
-
-        <div class="qr-tip-card">
-          <p>Tap <strong>Scan QR</strong> in the top bar and point at the QR code on your Windows app to connect all 3 storages automatically.</p>
-          <button class="btn-sm btn-primary" onclick="openQrScanner()">Scan QR</button>
+          ${msiCard}
+          ${macCard}
+          ${samCard}
         </div>
       </section>
     `;
@@ -976,6 +1059,7 @@ async function applyQrPairingPayload(rawText) {
     state.vaultAuth = tok;
     localStorage.setItem('pm_vault_auth', tok);
   }
+  cfg.paired = true;
   localStorage.setItem('pm_cfg', JSON.stringify(cfg));
   if (window.MeshBridge && typeof MeshBridge.saveConfig === 'function') {
     MeshBridge.saveConfig(JSON.stringify(cfg));
@@ -985,9 +1069,10 @@ async function applyQrPairingPayload(rawText) {
     await bridgeCall(id => MeshBridge.httpRequest(id, 'POST', `http://${cfg.winIp}:8791/api/pair`, '', JSON.stringify({ code: cfg.pairCode }), 'application/json'));
   }
   state.dirCache = {};
-  setStatus('Connected via QR! Refreshing all 3 devices...');
+  state.view = 'home';
+  render();
+  setStatus('Connected! Checking devices...');
   probeAll();
-  if (state.view === 'files') loadDir();
   return true;
 }
 
@@ -997,10 +1082,14 @@ async function openQrScanner() {
       <h3 style="margin:0;">Scan QR on Windows App</h3>
       <div class="qr-cam-box">
         <video id="qrVideo" autoplay playsinline muted></video>
-        <div class="qr-frame"></div>
+        <div class="qr-frame" id="qrFrame"></div>
+        <div class="qr-cam-placeholder" id="qrCamPlaceholder">Starting rear camera…</div>
       </div>
-      <p id="qrCamStatus" style="font-size:12px;color:#b5b7b4;">Starting camera…</p>
-      <input id="qrManualInput" placeholder="Or paste Pair Payload JSON here">
+      <div style="display:flex;gap:8px;">
+        <button style="flex:1;" onclick="MeshBridge && MeshBridge.captureQrPhoto && MeshBridge.captureQrPhoto()">Take Photo</button>
+        <button style="flex:1;" onclick="MeshBridge && MeshBridge.pickQrImage && MeshBridge.pickQrImage()">QR Image</button>
+      </div>
+      <input id="qrManualInput" placeholder="Or paste Pair Payload from Windows">
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button onclick="closeDialog()">Cancel</button>
         <button class="btn-primary" id="qrManualBtn">Connect</button>
@@ -1012,33 +1101,53 @@ async function openQrScanner() {
     if (val) applyQrPairingPayload(val);
   };
 
-  const statusEl = document.getElementById('qrCamStatus');
+  const phEl = document.getElementById('qrCamPlaceholder');
   const video = document.getElementById('qrVideo');
+  const frame = document.getElementById('qrFrame');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    statusEl.textContent = 'Camera unavailable in WebView — paste the Pair Payload below.';
+    phEl.textContent = 'Live camera blocked in WebView. Tap "Take Photo" above or paste Pair Payload below.';
     return;
   }
   try {
-    activeCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    activeCamStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
     video.srcObject = activeCamStream;
+    video.onplaying = () => {
+      video.classList.add('live');
+      frame.classList.add('live');
+      phEl.style.display = 'none';
+    };
     await video.play();
-    if ('BarcodeDetector' in window) {
-      const detector = new BarcodeDetector({ formats: ['qr_code'] });
-      statusEl.textContent = 'Point camera at the QR code on your Windows laptop…';
-      activeScanTimer = setInterval(async () => {
-        if (!video || video.readyState < 2) return;
-        try {
-          const codes = await detector.detect(video);
-          if (codes && codes.length > 0 && codes[0].rawValue) {
-            await applyQrPairingPayload(codes[0].rawValue);
+
+    const scanCanvas = document.createElement('canvas');
+    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+    let busy = false;
+    activeScanTimer = setInterval(async () => {
+      if (busy || !video || video.readyState < 2 || !video.videoWidth) return;
+      busy = true;
+      try {
+        const w = Math.min(720, video.videoWidth);
+        const h = Math.round((w / video.videoWidth) * video.videoHeight);
+        scanCanvas.width = w;
+        scanCanvas.height = h;
+        scanCtx.drawImage(video, 0, 0, w, h);
+        const imgData = scanCtx.getImageData(0, 0, w, h);
+        if (typeof window.jsQR === 'function') {
+          const code = window.jsQR(imgData.data, w, h, { inversionAttempts: 'dontInvert' });
+          if (code && code.data) {
+            await applyQrPairingPayload(code.data);
+            return;
           }
-        } catch (_) {}
-      }, 280);
-    } else {
-      statusEl.textContent = 'Auto QR detection unavailable — tap Copy Pair Payload on PC and paste below.';
-    }
+        }
+      } catch (_) {
+      } finally {
+        busy = false;
+      }
+    }, 180);
   } catch (err) {
-    statusEl.textContent = 'Camera permission denied or unavailable — paste Pair Payload below.';
+    phEl.textContent = 'Allow Camera permission or tap "Take Photo" above to scan the QR code.';
   }
 }
 
@@ -1055,21 +1164,38 @@ function openSettingsModal() {
       <label>Samsung Storage Tailscale IP
         <input id="cfgSamIp" value="${esc(cfg.samsungIp)}" placeholder="100.94.14.87">
       </label>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button onclick="closeDialog()">Cancel</button>
-        <button class="btn-primary" onclick="saveSettingsModal()">Save</button>
+      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+        ${cfg.paired ? `<button class="btn-danger" onclick="resetPairing()">Unpair</button>` : '<span></span>'}
+        <div style="display:flex;gap:8px;">
+          <button onclick="closeDialog()">Cancel</button>
+          <button class="btn-primary" onclick="saveSettingsModal()">Save</button>
+        </div>
       </div>
     </div>
   `);
+}
+
+function resetPairing() {
+  cfg = Object.assign({}, DEFAULT_CFG);
+  localStorage.removeItem('pm_cfg');
+  localStorage.removeItem('pm_vault_auth');
+  if (window.MeshBridge && typeof MeshBridge.saveConfig === 'function') {
+    MeshBridge.saveConfig(JSON.stringify(cfg));
+  }
+  state.dirCache = {};
+  state.view = 'home';
+  closeDialog();
+  render();
 }
 
 function saveSettingsModal() {
   const winIp = document.getElementById('cfgWinIp').value.trim();
   const macIp = document.getElementById('cfgMacIp').value.trim();
   const samsungIp = document.getElementById('cfgSamIp').value.trim();
-  if (winIp) cfg.winIp = winIp;
-  if (macIp) cfg.macIp = macIp;
-  if (samsungIp) cfg.samsungIp = samsungIp;
+  cfg.winIp = winIp;
+  cfg.macIp = macIp;
+  cfg.samsungIp = samsungIp;
+  if (winIp || macIp || samsungIp) cfg.paired = true;
   localStorage.setItem('pm_cfg', JSON.stringify(cfg));
   if (window.MeshBridge && typeof MeshBridge.saveConfig === 'function') {
     MeshBridge.saveConfig(JSON.stringify(cfg));
@@ -1120,8 +1246,10 @@ window.meshBack = function() {
 };
 
 render();
-probeAll();
-setInterval(probeAll, 12000);
+if (cfg.paired) probeAll();
+setInterval(() => {
+  if (cfg.paired && state.view === 'home') probeAll();
+}, 12000);
 </script>
 </body>
 </html>

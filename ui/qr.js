@@ -171,7 +171,11 @@
     const ap = ALIGN[ver];
     for (const r of ap) {
       for (const c of ap) {
-        if (fixed[r][c]) continue;
+        const overlapsFinder =
+          (r <= 8 && c <= 8) ||
+          (r <= 8 && c >= size - 8) ||
+          (r >= size - 8 && c <= 8);
+        if (overlapsFinder) continue;
         for (let dr = -2; dr <= 2; dr++) {
           for (let dc = -2; dc <= 2; dc++) {
             const on = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);

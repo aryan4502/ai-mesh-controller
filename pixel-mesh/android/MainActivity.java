@@ -9,11 +9,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.CookieManager;
@@ -60,18 +63,21 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
-    private static final String DASHBOARD_ORIGIN = "http://mesh.local/";
+    private static final String DASHBOARD_ORIGIN = "https://mesh.local/";
     private static final String PREFS = "pixel_mesh_prefs";
     private static final String DEFAULT_MAC = "100.126.122.104";
     private static final String DEFAULT_SAMSUNG = "100.94.14.87";
     private static final String DEFAULT_WINDOWS = "100.116.73.47";
     private static final int REQ_CAMERA_PERM = 99;
+    private static final int REQ_QR_PHOTO = 43;
+    private static final int REQ_QR_PICK = 44;
 
     private volatile String macIp = DEFAULT_MAC;
     private volatile String samsungIp = DEFAULT_SAMSUNG;
     private volatile String winIp = DEFAULT_WINDOWS;
     private volatile String vaultAuth = "";
     private volatile String pairCode = "";
+    private volatile boolean paired = false;
 
     private WebView browser;
     private TextView title;
@@ -94,6 +100,7 @@ public final class MainActivity extends Activity {
         winIp = p.getString("winIp", DEFAULT_WINDOWS);
         vaultAuth = p.getString("vaultAuth", "");
         pairCode = p.getString("pairCode", "");
+        paired = p.getBoolean("paired", false);
     }
 
     private int dp(int value) {
@@ -129,20 +136,32 @@ public final class MainActivity extends Activity {
             || samsungIp.equals(host);
     }
 
-    private String readDashboardHtml() {
-        if (cachedDashboardHtml != null) return cachedDashboardHtml;
-        int resId = getResources().getIdentifier("dashboard", "raw", getPackageName());
-        if (resId == 0) return "<html><body style='background:#111;color:#fff;font-family:sans-serif;padding:24px'><h2>Pixel Mesh</h2><p>Dashboard resource missing.</p></body></html>";
+    private String readRawText(String name) {
+        int resId = getResources().getIdentifier(name, "raw", getPackageName());
+        if (resId == 0) return "";
         try (InputStream in = getResources().openRawResource(resId);
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
+            byte[] buf = new byte[16384];
             int n;
             while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-            cachedDashboardHtml = new String(out.toByteArray(), StandardCharsets.UTF_8);
-            return cachedDashboardHtml;
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception e) {
-            return "<html><body style='background:#111;color:#fff;font-family:sans-serif;padding:24px'><h2>Pixel Mesh</h2><p>Failed to load dashboard.</p></body></html>";
+            return "";
         }
+    }
+
+    private String readDashboardHtml() {
+        if (cachedDashboardHtml != null) return cachedDashboardHtml;
+        String html = readRawText("dashboard");
+        if (html.isEmpty()) {
+            return "<html><body style='background:#111;color:#fff;font-family:sans-serif;padding:24px'><h2>Pixel Mesh</h2><p>Dashboard resource missing.</p></body></html>";
+        }
+        String jsqr = readRawText("jsqr");
+        if (!jsqr.isEmpty()) {
+            html = html.replace("<!--JSQR_INLINE-->", "<script>\n" + jsqr + "\n</script>");
+        }
+        cachedDashboardHtml = html;
+        return cachedDashboardHtml;
     }
 
     private void loadDashboard() {
@@ -382,6 +401,27 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQ_QR_PHOTO) {
+            if (result == RESULT_OK && data != null && data.getExtras() != null) {
+                Object extra = data.getExtras().get("data");
+                if (extra instanceof Bitmap) {
+                    sendBitmapToQr((Bitmap) extra);
+                }
+            }
+            return;
+        }
+        if (request == REQ_QR_PICK) {
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                final Uri imgUri = data.getData();
+                executor.execute(() -> {
+                    try (InputStream in = getContentResolver().openInputStream(imgUri)) {
+                        Bitmap bmp = BitmapFactory.decodeStream(in);
+                        if (bmp != null) sendBitmapToQr(bmp);
+                    } catch (Exception ignored) {}
+                });
+            }
+            return;
+        }
         if (request == 41 && pendingFiles != null) {
             pendingFiles.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             pendingFiles = null;
@@ -537,6 +577,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void sendBitmapToQr(Bitmap bmp) {
+        int maxDim = 900;
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        if (w > maxDim || h > maxDim) {
+            float scale = Math.min((float) maxDim / w, (float) maxDim / h);
+            bmp = Bitmap.createScaledBitmap(bmp, Math.round(w * scale), Math.round(h * scale), true);
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, baos);
+        String b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+        final String js = "window.__meshOnQrPhoto && window.__meshOnQrPhoto(" + JSONObject.quote("data:image/png;base64," + b64) + ");";
+        runOnUiThread(() -> browser.evaluateJavascript(js, null));
+    }
+
     @Override
     protected void onDestroy() {
         try { if (proxySocket != null) proxySocket.close(); } catch (Exception ignored) {}
@@ -672,6 +727,7 @@ public final class MainActivity extends Activity {
                 cfg.put("samsungIp", samsungIp);
                 cfg.put("vaultAuth", vaultAuth);
                 cfg.put("pairCode", pairCode);
+                cfg.put("paired", paired);
             } catch (Exception ignored) {}
             return cfg.toString();
         }
@@ -697,6 +753,10 @@ public final class MainActivity extends Activity {
                 if (cfg.has("pairCode")) {
                     pairCode = cfg.optString("pairCode", "");
                     ed.putString("pairCode", pairCode);
+                }
+                if (cfg.has("paired")) {
+                    paired = cfg.optBoolean("paired", paired);
+                    ed.putBoolean("paired", paired);
                 }
                 ed.apply();
             } catch (Exception ignored) {}
@@ -856,6 +916,32 @@ public final class MainActivity extends Activity {
             } catch (Exception e) {
                 return remoteUrl;
             }
+        }
+
+        @JavascriptInterface
+        public void captureQrPhoto() {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                    startActivityForResult(intent, REQ_QR_PHOTO);
+                } catch (Exception e) {
+                    pickQrImage();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickQrImage() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+                intent.setType("image/*");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                try {
+                    startActivityForResult(Intent.createChooser(intent, "Select QR Image"), REQ_QR_PICK);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "No gallery app available", Toast.LENGTH_SHORT).show();
+                }
+            });
         }
 
         @JavascriptInterface

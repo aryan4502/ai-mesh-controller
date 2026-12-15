@@ -6,7 +6,7 @@
 
 [![Download Windows Setup](https://img.shields.io/badge/Download_for_Windows-AI--Mesh--Controller--Setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Setup.exe)
 &nbsp;&nbsp;
-[![Download Android APK](https://img.shields.io/badge/Download_for_Pixel_%2F_Android-Pixel--Mesh--Android.apk_(v2.1)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
+[![Download Android APK](https://img.shields.io/badge/Download_for_Pixel_%2F_Android-Pixel--Mesh--Android.apk_(v2.2)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
 
 </div>
 
@@ -32,7 +32,7 @@
 ### 📱 2. Android Phone Installer (Pixel / Samsung)
 
 > [!TIP]
-> **Direct Download (Tap on your Pixel):** [**`Pixel-Mesh-Android.apk` (`v2.1` · Signed APK)**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
+> **Direct Download (Tap on your Pixel):** [**`Pixel-Mesh-Android.apk` (`v2.2` · Signed APK)**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
 >
 > - File location in repo: [`installers/Phone-Android/Pixel-Mesh-Android.apk`](installers/Phone-Android/Pixel-Mesh-Android.apk)
 
@@ -57,7 +57,7 @@
 | Folder | Purpose |
 | :--- | :--- |
 | [`installers/PC-Windows/`](installers/PC-Windows/) | Standalone Windows Setup (`.exe`) & Portable ZIP |
-| [`installers/Phone-Android/`](installers/Phone-Android/) | Signed standalone Android APK (`v2.1`) |
+| [`installers/Phone-Android/`](installers/Phone-Android/) | Signed standalone Android APK (`v2.2`) |
 | [`src-tauri/`](src-tauri/) | Rust + Tauri v2 backend, native Windows storage server (`win_share.rs`), streaming upload/media proxy |
 | [`ui/`](ui/) | Windows desktop Cloud Storage UI & offline SVG QR code generator |
 | [`pixel-mesh/`](pixel-mesh/) | Android APK source (`android/MainActivity.java`, `android/res/raw/dashboard.html`, `Build-Android.ps1`) |
