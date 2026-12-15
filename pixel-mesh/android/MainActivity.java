@@ -1,11 +1,13 @@
 package com.aryan.pixelmesh;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -17,6 +19,7 @@ import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.HttpAuthHandler;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -35,7 +38,6 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
-import java.io.DataOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -62,16 +64,19 @@ public final class MainActivity extends Activity {
     private static final String PREFS = "pixel_mesh_prefs";
     private static final String DEFAULT_MAC = "100.126.122.104";
     private static final String DEFAULT_SAMSUNG = "100.94.14.87";
-    private static final String DEFAULT_WINDOWS = "100.101.38.17";
+    private static final String DEFAULT_WINDOWS = "100.116.73.47";
+    private static final int REQ_CAMERA_PERM = 99;
 
     private volatile String macIp = DEFAULT_MAC;
     private volatile String samsungIp = DEFAULT_SAMSUNG;
     private volatile String winIp = DEFAULT_WINDOWS;
     private volatile String vaultAuth = "";
+    private volatile String pairCode = "";
 
     private WebView browser;
     private TextView title;
     private ValueCallback<Uri[]> pendingFiles;
+    private PermissionRequest pendingCameraRequest;
     private String pendingUploadCb;
     private String pendingUploadUrl;
     private String pendingUploadAuth;
@@ -88,6 +93,7 @@ public final class MainActivity extends Activity {
         samsungIp = p.getString("samsungIp", DEFAULT_SAMSUNG);
         winIp = p.getString("winIp", DEFAULT_WINDOWS);
         vaultAuth = p.getString("vaultAuth", "");
+        pairCode = p.getString("pairCode", "");
     }
 
     private int dp(int value) {
@@ -164,26 +170,14 @@ public final class MainActivity extends Activity {
         title.setText("Pixel Mesh");
 
         Button home = new Button(this);
-        home.setText("Home");
-        home.setOnClickListener(view -> {
-            String[] devices = {"Mesh Dashboard", "MacBook AI (8080)", "Windows Gateway (8791)"};
-            new AlertDialog.Builder(this).setTitle("Pixel Mesh").setItems(devices, (dialog, selection) -> {
-                if (selection == 0) loadDashboard();
-                else if (selection == 1) browser.loadUrl("http://" + macIp + ":8080/");
-                else if (selection == 2) browser.loadUrl("http://" + winIp + ":8791/");
-            }).show();
-        });
+        home.setText("Devices");
+        home.setOnClickListener(view -> loadDashboard());
 
         Button reload = new Button(this);
         reload.setText("Reload");
         reload.setOnClickListener(view -> {
-            String url = browser.getUrl();
-            if (url != null && !url.startsWith(DASHBOARD_ORIGIN) && allowed(Uri.parse(url))) {
-                browser.reload();
-            } else {
-                ensureMediaProxy();
-                loadDashboard();
-            }
+            ensureMediaProxy();
+            loadDashboard();
         });
 
         bar.addView(title, new FrameLayout.LayoutParams(-1, -1, android.view.Gravity.CENTER));
@@ -218,18 +212,6 @@ public final class MainActivity extends Activity {
                 if (allowed(uri)) return false;
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (url == null || url.startsWith(DASHBOARD_ORIGIN)) {
-                    title.setText("Pixel Mesh");
-                } else {
-                    Uri uri = Uri.parse(url);
-                    if (macIp.equals(uri.getHost()) && uri.getPort() == 8080) title.setText("MacBook AI");
-                    else if (winIp.equals(uri.getHost())) title.setText("Windows Gateway");
-                    else title.setText("Pixel Mesh");
-                }
             }
 
             @Override
@@ -280,6 +262,29 @@ public final class MainActivity extends Activity {
                 }
                 return true;
             }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean wantsVideo = false;
+                    for (String r : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                            wantsVideo = true;
+                            break;
+                        }
+                    }
+                    if (!wantsVideo) {
+                        request.deny();
+                        return;
+                    }
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+                    } else {
+                        pendingCameraRequest = request;
+                        requestPermissions(new String[] { Manifest.permission.CAMERA }, REQ_CAMERA_PERM);
+                    }
+                });
+            }
         });
 
         browser.setDownloadListener((url, userAgent, disposition, mime, length) -> {
@@ -289,6 +294,29 @@ public final class MainActivity extends Activity {
 
         ensureMediaProxy();
         loadDashboard();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CAMERA_PERM && pendingCameraRequest != null) {
+            PermissionRequest req = pendingCameraRequest;
+            pendingCameraRequest = null;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                req.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+            } else {
+                req.deny();
+            }
+        }
+    }
+
+    private void applyWinHeaders(HttpURLConnection conn, String urlStr) {
+        if (urlStr != null && urlStr.contains(winIp + ":8791")) {
+            conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+            if (pairCode != null && !pairCode.isEmpty()) {
+                conn.setRequestProperty("X-Mesh-Pair", pairCode);
+            }
+        }
     }
 
     private void enqueueDownload(String url, String filename, String auth) {
@@ -306,6 +334,7 @@ public final class MainActivity extends Activity {
             }
             if (winIp.equals(uri.getHost()) && uri.getPort() == 8791) {
                 request.addRequestHeader("X-Mesh-Client", "pixel-mesh");
+                if (pairCode != null && !pairCode.isEmpty()) request.addRequestHeader("X-Mesh-Pair", pairCode);
                 String cookie = CookieManager.getInstance().getCookie(url);
                 if (cookie != null && !cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
             }
@@ -412,7 +441,7 @@ public final class MainActivity extends Activity {
                             conn.setDoOutput(true);
                             conn.setRequestMethod("POST");
                             conn.setRequestProperty("Content-Type", "application/octet-stream");
-                            conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+                            applyWinHeaders(conn, destUrl);
                             String cookie = CookieManager.getInstance().getCookie(destUrl);
                             if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
                             if (fileSize >= 0) conn.setFixedLengthStreamingMode(fileSize);
@@ -584,9 +613,7 @@ public final class MainActivity extends Activity {
             }
             String cookie = CookieManager.getInstance().getCookie(targetUrl);
             if (cookie != null && !cookie.isEmpty()) conn.setRequestProperty("Cookie", cookie);
-            if (winIp.equals(targetUri.getHost()) && targetUri.getPort() == 8791) {
-                conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
-            }
+            applyWinHeaders(conn, targetUrl);
 
             int code = conn.getResponseCode();
             String rawMime = conn.getContentType();
@@ -644,6 +671,7 @@ public final class MainActivity extends Activity {
                 cfg.put("macIp", macIp);
                 cfg.put("samsungIp", samsungIp);
                 cfg.put("vaultAuth", vaultAuth);
+                cfg.put("pairCode", pairCode);
             } catch (Exception ignored) {}
             return cfg.toString();
         }
@@ -666,6 +694,10 @@ public final class MainActivity extends Activity {
                     vaultAuth = cfg.optString("vaultAuth", "");
                     ed.putString("vaultAuth", vaultAuth);
                 }
+                if (cfg.has("pairCode")) {
+                    pairCode = cfg.optString("pairCode", "");
+                    ed.putString("pairCode", pairCode);
+                }
                 ed.apply();
             } catch (Exception ignored) {}
         }
@@ -675,23 +707,20 @@ public final class MainActivity extends Activity {
             executor.execute(() -> {
                 final AtomicBoolean sam = new AtomicBoolean(false);
                 final AtomicBoolean macC = new AtomicBoolean(false);
-                final AtomicBoolean macA = new AtomicBoolean(false);
                 final AtomicBoolean winG = new AtomicBoolean(false);
-                final CountDownLatch latch = new CountDownLatch(4);
+                final CountDownLatch latch = new CountDownLatch(3);
                 final String sIp = samsungIp;
                 final String mIp = macIp;
                 final String wIp = winIp;
                 executor.execute(() -> { try { sam.set(tcpOpen(sIp, 8005)); } finally { latch.countDown(); } });
                 executor.execute(() -> { try { macC.set(tcpOpen(mIp, 8005)); } finally { latch.countDown(); } });
-                executor.execute(() -> { try { macA.set(tcpOpen(mIp, 8080)); } finally { latch.countDown(); } });
                 executor.execute(() -> { try { winG.set(tcpOpen(wIp, 8791)); } finally { latch.countDown(); } });
-                try { latch.await(1600, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                try { latch.await(1500, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
                 JSONObject map = new JSONObject();
                 try {
                     map.put("samsung", sam.get());
                     map.put("macCloud", macC.get());
-                    map.put("macAi", macA.get());
-                    map.put("winGw", winG.get());
+                    map.put("msi", winG.get());
                 } catch (Exception ignored) {}
                 final String js = "window.__onProbe && window.__onProbe(" + map.toString() + ");";
                 runOnUiThread(() -> browser.evaluateJavascript(js, null));
@@ -721,7 +750,7 @@ public final class MainActivity extends Activity {
                     if (auth != null && !auth.isEmpty()) conn.setRequestProperty("Authorization", auth);
                     String reqCookie = CookieManager.getInstance().getCookie(urlStr);
                     if (reqCookie != null && !reqCookie.isEmpty()) conn.setRequestProperty("Cookie", reqCookie);
-                    if (urlStr.contains(winIp + ":8791")) conn.setRequestProperty("X-Mesh-Client", "pixel-mesh");
+                    applyWinHeaders(conn, urlStr);
                     if (body != null && !body.isEmpty()) {
                         conn.setDoOutput(true);
                         if (contentType != null && !contentType.isEmpty()) {

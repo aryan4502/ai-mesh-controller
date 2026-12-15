@@ -28,35 +28,13 @@ folderPanelToggle?.addEventListener("click", () => {
 });
 folderPanelClose?.addEventListener("click", () => setFoldersCollapsed(true));
 
-document.getElementById('mac-stop-home-btn').addEventListener('click', async () => {
-  try {
-    const result = await invoke('macbook_mode', { modeArg: 'off' });
-    setStatusLog(result.output);
-    await refreshMacMeshStatus();
-    await pingMesh();
-  } catch (error) { setStatusLog(`Could not stop MacBook AI: ${error}`); }
-});
-
-const DEFAULT_LLAMA_SETTINGS = {
-  systemPrompt: "",
-  temperature: 0.7,
-  top_k: 40,
-  top_p: 0.95,
-  min_p: 0.05,
-  repeat_penalty: 1.1,
-  max_tokens: 4096,
-  seed: -1,
-  showThinking: true,
-};
-
 const state = {
   nodes: [],
   storageTargets: [],
-  healthById: {},
-  currentView: "home", // "home" | "storage" | "ai"
+  storageOverviewById: {},
+  gatewayInfo: null,
+  currentView: "home", // "home" | "storage"
   activeStorageId: "macbook-vault",
-  aiTargetNodeId: "macbook-air",
-  activeMacModel: "",
   filesPath: "",
   currentEntries: [],
   fileFilter: "",
@@ -68,68 +46,41 @@ const state = {
   previewList: [],
   previewIndex: 0,
   lastSavedPath: null,
-  msiPhase: "checking",
-  msiCommand: null,
   transferHideTimer: null,
   pendingDelete: null,
   promptMode: null,
-  conversations: [],
-  activeConvId: null,
-  llamaSettings: { ...DEFAULT_LLAMA_SETTINGS },
-  messages: [],
-  busyChat: false,
   statsTimer: null,
   debugLogs: [],
-  storageOverviewById: {},
-  gatewayInfo: null,
-  macVaultOnline: false,
+  lastQrPayload: "",
 };
 
 const els = {
   topbarTitle: document.getElementById("topbar-title"),
-  meshModePill: document.getElementById("mesh-mode-pill"),
   refreshViewBtn: document.getElementById("refresh-view-btn"),
-
   navHomeBtn: document.getElementById("nav-home-btn"),
-  navMacAiBtn: document.getElementById("nav-mac-ai-btn"),
   navMacCloudBtn: document.getElementById("nav-mac-cloud-btn"),
   navSamsungBtn: document.getElementById("nav-samsung-btn"),
+  navPairQrBtn: document.getElementById("nav-pair-qr-btn"),
+  openQrBtn: document.getElementById("open-qr-btn"),
 
   viewHome: document.getElementById("view-home"),
   viewStorage: document.getElementById("view-storage"),
-  viewAi: document.getElementById("view-ai"),
+  homeWindowsSummary: document.getElementById("home-windows-summary"),
 
-  cardSamsung: document.getElementById("card-samsung"),
   samsungLed: document.getElementById("samsung-led"),
   samsungStatusPill: document.getElementById("samsung-status-pill"),
   samsungIpLabel: document.getElementById("samsung-ip-label"),
-  macCloudLed: document.getElementById("mac-cloud-led"),
-  macAiLed: document.getElementById("mac-ai-led"),
-  macbookIpLabel: document.getElementById("macbook-ip-label"),
-  macbookHealthPill: document.getElementById("macbook-health-pill"),
-  homeMacAiTag: document.getElementById("home-mac-ai-tag"),
-  homeMacVaultTag: document.getElementById("home-mac-vault-tag"),
-  homeMacModelsLabel: document.getElementById("home-mac-models-label"),
-  homeMacModelSelect: document.getElementById("home-mac-model-select"),
-  openMacCloudBtn: document.getElementById("open-mac-cloud-btn"),
-  openMacAiBtn: document.getElementById("open-mac-ai-btn"),
   homeSamsungStorageText: document.getElementById("home-samsung-storage-text"),
   homeSamsungStorageBar: document.getElementById("home-samsung-storage-bar"),
+  homeSamsungSettingsBtn: document.getElementById("home-samsung-settings-btn"),
+
+  macCloudLed: document.getElementById("mac-cloud-led"),
+  macbookIpLabel: document.getElementById("macbook-ip-label"),
+  macbookHealthPill: document.getElementById("macbook-health-pill"),
   homeMacStorageText: document.getElementById("home-mac-storage-text"),
   homeMacStorageBar: document.getElementById("home-mac-storage-bar"),
-  homeSamsungSettingsBtn: document.getElementById("home-samsung-settings-btn"),
   homeMacSettingsBtn: document.getElementById("home-mac-settings-btn"),
-  winGwLed: document.getElementById("win-gw-led"),
-  winGwTitle: document.getElementById("win-gw-title"),
-  winGwSub: document.getElementById("win-gw-sub"),
-  winPairCode: document.getElementById("win-pair-code"),
-  copyPairCodeBtn: document.getElementById("copy-pair-code-btn"),
-
-  msiLed: document.getElementById("msi-led"),
-  msiStatusText: document.getElementById("msi-status-text"),
-  msiStartBtn: document.getElementById("msi-start-btn"),
-  msiStopBtn: document.getElementById("msi-stop-btn"),
-  msiChatBtn: document.getElementById("msi-chat-btn"),
+  openMacCloudBtn: document.getElementById("open-mac-cloud-btn"),
 
   macbookStatsGrid: document.getElementById("macbook-stats-grid"),
   statDisk: document.getElementById("stat-disk"),
@@ -171,50 +122,18 @@ const els = {
   statusOpenFileBtn: document.getElementById("status-open-file-btn"),
   fileList: document.getElementById("file-list"),
 
-  macbookAiBar: document.getElementById("macbook-ai-bar"),
-  aiBarTitle: document.getElementById("ai-bar-title"),
-  toggleLlamaSidebarBtn: document.getElementById("toggle-llama-sidebar-btn"),
-  llamaSidebar: document.getElementById("llama-sidebar"),
-  newChatBtn: document.getElementById("new-chat-btn"),
-  llamaConvList: document.getElementById("llama-conv-list"),
-  aiActiveLed: document.getElementById("ai-active-led"),
-  aiActiveModel: document.getElementById("ai-active-model"),
-  macModelSelect: document.getElementById("mac-model-select"),
-  macModelRefreshBtn: document.getElementById("mac-model-refresh-btn"),
-  aiEndpointPill: document.getElementById("ai-endpoint-pill"),
-  llamaSettingsBtn: document.getElementById("llama-settings-btn"),
-  aiStopBtn: document.getElementById("ai-stop-btn"),
-
-  samplerSummaryPill: document.getElementById("sampler-summary-pill"),
-  chatAttachInput: document.getElementById("chat-attach-input"),
-  chatAttachBtn: document.getElementById("chat-attach-btn"),
-
-  llamaSettingsModal: document.getElementById("llama-settings-modal"),
-  llamaSettingsForm: document.getElementById("llama-settings-form"),
-  closeLlamaSettingsBtn: document.getElementById("close-llama-settings-btn"),
-  cancelLlamaSettingsBtn: document.getElementById("cancel-llama-settings-btn"),
-  resetLlamaSettingsBtn: document.getElementById("reset-llama-settings-btn"),
-  setSystemPrompt: document.getElementById("set-system-prompt"),
-  setTemp: document.getElementById("set-temp"),
-  setTopK: document.getElementById("set-top-k"),
-  setTopP: document.getElementById("set-top-p"),
-  setMinP: document.getElementById("set-min-p"),
-  setRepeatPenalty: document.getElementById("set-repeat-penalty"),
-  setMaxTokens: document.getElementById("set-max-tokens"),
-  setSeed: document.getElementById("set-seed"),
-  setShowThinking: document.getElementById("set-show-thinking"),
-
-  chatStream: document.getElementById("chat-stream"),
-  chatForm: document.getElementById("chat-form"),
-  promptInput: document.getElementById("prompt-input"),
-  clearChatBtn: document.getElementById("clear-chat-btn"),
-  sendBtn: document.getElementById("send-btn"),
-
   statusLog: document.getElementById("status-log"),
   toggleDebugBtn: document.getElementById("toggle-debug-btn"),
   debugWrap: document.getElementById("debug-wrap"),
   clearDebugBtn: document.getElementById("clear-debug-btn"),
   debugDrawer: document.getElementById("debug-drawer"),
+
+  qrModal: document.getElementById("qr-modal"),
+  qrSvgWrap: document.getElementById("qr-svg-wrap"),
+  qrMetaText: document.getElementById("qr-meta-text"),
+  closeQrBtn: document.getElementById("close-qr-btn"),
+  doneQrBtn: document.getElementById("done-qr-btn"),
+  copyQrPayloadBtn: document.getElementById("copy-qr-payload-btn"),
 
   authModal: document.getElementById("auth-modal"),
   authForm: document.getElementById("auth-form"),
@@ -254,16 +173,12 @@ function logDebug(line) {
   const ts = new Date().toTimeString().slice(0, 8);
   state.debugLogs.push(`[${ts}] ${line}`);
   if (state.debugLogs.length > 60) state.debugLogs.shift();
-  els.debugDrawer.textContent = state.debugLogs.join("\n");
+  if (els.debugDrawer) els.debugDrawer.textContent = state.debugLogs.join("\n");
 }
 
 function setStatusLog(msg, debugDetail) {
-  els.statusLog.textContent = msg;
+  if (els.statusLog) els.statusLog.textContent = msg;
   logDebug(debugDetail ? `${msg} | ${debugDetail}` : msg);
-}
-
-function getNode(id) {
-  return state.nodes.find((n) => n.id === id) || null;
 }
 
 function getStorageTarget(id) {
@@ -278,12 +193,7 @@ function stopStatsPolling() {
 }
 
 function updateNavPills() {
-  document.getElementById("nav-msi-ai-btn").classList.toggle("active", state.currentView === "ai" && state.aiTargetNodeId === "msi-workstation");
   els.navHomeBtn.classList.toggle("active", state.currentView === "home");
-  els.navMacAiBtn.classList.toggle(
-    "active",
-    state.currentView === "ai" && state.aiTargetNodeId === "macbook-air"
-  );
   els.navMacCloudBtn.classList.toggle(
     "active",
     state.currentView === "storage" && state.activeStorageId === "macbook-vault"
@@ -295,42 +205,12 @@ function updateNavPills() {
 }
 
 function showView(viewName, title) {
-  document.body.classList.toggle("chat-view-active", viewName === "ai");
   state.currentView = viewName;
   els.viewHome.classList.toggle("hidden", viewName !== "home");
   els.viewStorage.classList.toggle("hidden", viewName !== "storage");
-  els.viewAi.classList.toggle("hidden", viewName !== "ai");
-  els.topbarTitle.title = title || "AI Mesh Controller";
+  els.topbarTitle.title = title || "Mesh Cloud Storage";
   updateNavPills();
-
-  if (viewName !== "storage") {
-    stopStatsPolling();
-  }
-  updateHardwarePolling(viewName === "ai" ? state.aiTargetNodeId : null);
-}
-
-let hardwarePoll;
-let hardwareRun = 0;
-function updateHardwarePolling(nodeId) {
-  clearTimeout(hardwarePoll);
-  const run = ++hardwareRun;
-  if (!nodeId) return;
-  const local = nodeId === "msi-workstation";
-  const metrics = ["ram", "cpu", "gpu", "temp"];
-  document.getElementById("live-temp-label").textContent = local ? "GPU temp" : "CPU temp";
-  function render(data, fallback) {
-    for (const metric of metrics) {
-      document.getElementById(`live-${metric}`).textContent = data[metric] ?? fallback;
-    }
-  }
-  async function sample() {
-    const data = await invoke("ai_hardware_stats", { local }).catch(() => ({}));
-    if (run !== hardwareRun) return;
-    render(data, "Unavailable");
-    hardwarePoll = setTimeout(sample, 4000);
-  }
-  render({}, "…");
-  sample();
+  if (viewName !== "storage") stopStatsPolling();
 }
 
 function applyStorageMeter(textEl, barEl, storage, fallbackText) {
@@ -347,32 +227,16 @@ function applyStorageMeter(textEl, barEl, storage, fallbackText) {
   barEl.className = `storage-meter-fill${pct >= 90 ? " crit" : pct >= 75 ? " warn" : ""}`;
 }
 
-function renderGatewayStrip(info) {
-  if (!info) return;
+function renderWindowsSummary(info) {
+  if (!info || !els.homeWindowsSummary) return;
   state.gatewayInfo = info;
-  if (els.winPairCode) els.winPairCode.textContent = info.pairing_code || "—";
-  if (els.winGwLed) els.winGwLed.classList.toggle("online", Boolean(info.gateway_running));
   const disk = info.windows_storage;
-  const diskText = disk ? `${formatBytes(disk.free_bytes)} free / ${formatBytes(disk.total_bytes)}` : "Local disk ready";
-  if (!info.tailscale_ip) {
-    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Gateway · Tailscale disconnected";
-    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · Connect Tailscale on Windows to reach Mac & Phone`;
-  } else if (!info.node_available) {
-    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Gateway · Node.js not found";
-    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · Install Node.js 22+ to host Phone Gateway (${info.tailscale_ip}:8791)`;
-  } else if (info.gateway_running) {
-    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Phone Gateway · Connected";
-    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · ${info.tailscale_ip}:8791`;
-  } else {
-    if (els.winGwTitle) els.winGwTitle.textContent = "Windows Phone Gateway · Starting…";
-    if (els.winGwSub) els.winGwSub.textContent = `${diskText} · ${info.tailscale_ip}:8791`;
-  }
+  const diskPart = disk ? `MSI Drive: ${formatBytes(disk.free_bytes)} free / ${formatBytes(disk.total_bytes)}` : "MSI Drive ready";
+  const tsPart = info.tailscale_ip ? `Tailscale: ${info.tailscale_ip}` : "Tailscale offline";
+  els.homeWindowsSummary.textContent = `${diskPart} · ${tsPart}`;
 }
 
 async function pingMesh() {
-  const enabled = state.nodes.filter((n) => n.enabled !== false && n.id !== "msi-workstation");
-  const msi = pollMsiState();
-
   const overviewPromise = invoke("get_storage_overview", { targets: state.storageTargets })
     .then((list) => {
       for (const item of list || []) {
@@ -394,17 +258,11 @@ async function pingMesh() {
       }
       const mac = state.storageOverviewById["macbook-vault"];
       if (mac) {
-        state.macVaultOnline = Boolean(mac.online);
         if (els.macCloudLed) els.macCloudLed.classList.toggle("online", Boolean(mac.online));
         if (mac.storage) {
           applyStorageMeter(els.homeMacStorageText, els.homeMacStorageBar, mac.storage, "");
         } else if (!mac.online) {
-          applyStorageMeter(
-            els.homeMacStorageText,
-            els.homeMacStorageBar,
-            null,
-            state.healthById["macbook-air"]?.online ? "Vault paused while MacBook AI runs" : "Offline · Check Tailscale"
-          );
+          applyStorageMeter(els.homeMacStorageText, els.homeMacStorageBar, null, "Offline · Check Tailscale");
         }
       }
       renderHomeStatus();
@@ -412,86 +270,16 @@ async function pingMesh() {
     .catch(() => {});
 
   const gwPromise = invoke("get_gateway_info")
-    .then(renderGatewayStrip)
+    .then(renderWindowsSummary)
     .catch(() => {});
 
-  if (enabled.length > 0) {
-    try {
-      const results = await invoke("check_mesh_health", { nodes: enabled });
-      for (const r of results) {
-        state.healthById[r.id] = r;
-      }
-      renderHomeStatus();
-      renderAiStatus();
-    } catch (err) {
-      logDebug(`Health check error: ${err}`);
-    }
-  }
-  await Promise.allSettled([msi, overviewPromise, gwPromise]);
-}
-
-let msiProbe;
-let msiGeneration = 0;
-async function pollMsiState() {
-  if (msiProbe || state.msiCommand) return msiProbe;
-  const generation = msiGeneration;
-  msiProbe = invoke("msi_server_state")
-    .then(result => {
-      if (generation !== msiGeneration) return;
-      state.msiPhase = result.ok ? result.state : "unavailable";
-      if (!result.ok) logDebug(result.message);
-    })
-    .catch(error => {
-      if (generation !== msiGeneration) return;
-      state.msiPhase = "unavailable";
-      logDebug(String(error));
-    })
-    .finally(() => {
-      msiProbe = null;
-      renderHomeStatus();
-      renderAiStatus();
-    });
-  return msiProbe;
-}
-
-async function changeMsiState(start) {
-  if (state.msiCommand) return;
-  msiGeneration++;
-  state.msiCommand = start ? "starting" : "stopping";
-  renderHomeStatus();
-  setStatusLog(start ? "Starting MSI AI…" : "Stopping MSI AI…");
-  try {
-    const result = await invoke(start ? "start_msi_server" : "stop_msi_server");
-    if (result.ok) state.msiPhase = result.state;
-    setStatusLog(result.message);
-  } catch (error) {
-    setStatusLog(String(error));
-  } finally {
-    state.msiCommand = null;
-    renderHomeStatus();
-    renderAiStatus();
-    pollMsiState();
-  }
+  await Promise.allSettled([overviewPromise, gwPromise]);
 }
 
 async function refreshMacMeshStatus() {
   try {
     const res = await invoke("macbook_mode", { modeArg: "status" });
     if (res.ok) {
-      if (res.active_mode) {
-        els.meshModePill.textContent = `Mac: ${res.active_mode}`;
-      }
-      if (res.ai_status) {
-        const up = res.ai_status.toUpperCase().startsWith("UP");
-        els.homeMacAiTag.textContent = `AI :8080 · ${up ? "UP" : "DOWN"}`;
-        els.homeMacAiTag.classList.toggle("is-on", up);
-      }
-      if (res.vault_status) {
-        const up = res.vault_status.toUpperCase().startsWith("UP");
-        els.homeMacVaultTag.textContent = `Vault :8005 · ${up ? "UP" : "DOWN"}`;
-        els.homeMacVaultTag.classList.toggle("is-on", up);
-        if (els.macCloudLed) els.macCloudLed.classList.toggle("online", up);
-      }
       if (res.disk) {
         els.statDisk.textContent = res.disk;
         const macOv = state.storageOverviewById["macbook-vault"];
@@ -503,7 +291,6 @@ async function refreshMacMeshStatus() {
       if (res.temp) {
         els.statTemp.textContent = res.fan ? `${res.temp} · ${res.fan}` : res.temp;
       }
-      if (res.model_name) state.activeMacModel = res.model_name;
       logDebug(`Mac status: ${res.output.replace(/\n/g, " | ")}`);
     }
     return res;
@@ -514,17 +301,10 @@ async function refreshMacMeshStatus() {
 }
 
 function renderHomeStatus() {
-  const macH = state.healthById["macbook-air"];
   const macOv = state.storageOverviewById["macbook-vault"];
-  const vaultUp = Boolean(macOv?.online || state.macVaultOnline);
-  if (els.macAiLed) els.macAiLed.classList.toggle("online", Boolean(macH?.online));
+  const vaultUp = Boolean(macOv?.online);
   if (els.macCloudLed) els.macCloudLed.classList.toggle("online", vaultUp);
-  els.openMacAiBtn.textContent = macH?.online ? "Open chat" : "Start AI";
-  document.getElementById("mac-stop-home-btn").classList.toggle("hidden", !macH?.online);
-  if (macH?.online) {
-    els.macbookHealthPill.className = "pill";
-    els.macbookHealthPill.textContent = "Vault paused (AI on)";
-  } else if (macOv?.auth_required) {
+  if (macOv?.auth_required) {
     els.macbookHealthPill.className = "pill pill-online";
     els.macbookHealthPill.textContent = "Connected (Login)";
   } else if (vaultUp) {
@@ -535,19 +315,8 @@ function renderHomeStatus() {
     els.macbookHealthPill.textContent = "Offline";
   }
 
-  const phase = state.msiCommand || state.msiPhase;
-  const ready = phase === "ready";
-  els.msiLed.classList.toggle("online", ready);
-  els.msiStartBtn.classList.toggle("hidden", phase !== "stopped");
-  els.msiStopBtn.classList.toggle("hidden", !ready);
-  els.msiChatBtn.classList.toggle("hidden", !ready);
-  els.msiStatusText.textContent = {
-    ready: "Ready", starting: "Starting…", stopping: "Stopping…", stopped: "Server stopped",
-    checking: "Checking status…", unavailable: "Windows status unavailable",
-  }[phase];
-
   const samsung = getStorageTarget("samsung-storage");
-  if (samsung) {
+  if (samsung && els.samsungIpLabel) {
     try {
       els.samsungIpLabel.textContent = new URL(samsung.base_url).host;
     } catch {
@@ -555,6 +324,38 @@ function renderHomeStatus() {
     }
   }
 }
+
+/* ==================== QR PHONE PAIRING ==================== */
+
+async function openQrModal() {
+  els.qrModal.classList.remove("hidden");
+  els.qrSvgWrap.innerHTML = `<div style="padding:36px;color:#333;font-size:13px;">Generating QR…</div>`;
+  els.qrMetaText.textContent = "Reading Tailscale IP & device config…";
+  try {
+    const info = await invoke("get_qr_pairing_info");
+    state.lastQrPayload = info.qr_payload;
+    if (typeof window.renderQrSvg === "function") {
+      els.qrSvgWrap.innerHTML = window.renderQrSvg(info.qr_payload, 224);
+    }
+    const winLine = info.win_ip ? `MSI PC: ${info.win_ip}:${info.port}` : "MSI PC: Tailscale disconnected";
+    els.qrMetaText.textContent = `${winLine} · Mac: ${info.mac_ip} · Samsung: ${info.samsung_ip} · Code: ${info.pair_code}`;
+  } catch (err) {
+    els.qrSvgWrap.innerHTML = `<div style="padding:24px;color:#991b1b;font-size:13px;">Could not generate QR</div>`;
+    els.qrMetaText.textContent = String(err);
+  }
+}
+
+els.openQrBtn?.addEventListener("click", openQrModal);
+els.navPairQrBtn?.addEventListener("click", openQrModal);
+els.closeQrBtn?.addEventListener("click", () => els.qrModal.classList.add("hidden"));
+els.doneQrBtn?.addEventListener("click", () => els.qrModal.classList.add("hidden"));
+els.copyQrPayloadBtn?.addEventListener("click", async () => {
+  if (!state.lastQrPayload) return;
+  await navigator.clipboard.writeText(state.lastQrPayload).catch(() => {});
+  els.copyQrPayloadBtn.textContent = "Copied";
+  setStatusLog("Copied QR pairing payload to clipboard.");
+  setTimeout(() => { els.copyQrPayloadBtn.textContent = "Copy Pair Payload"; }, 1400);
+});
 
 /* ==================== NATIVE FILE MANAGER ==================== */
 
@@ -571,7 +372,7 @@ async function openStorage(targetId) {
   els.storageTitle.textContent = target.label;
   els.storageUrlLabel.textContent = target.base_url;
   els.macbookStatsGrid.classList.toggle("hidden", !isMac);
-  document.getElementById('samsung-stats-grid').classList.toggle('hidden', isMac);
+  document.getElementById("samsung-stats-grid").classList.toggle("hidden", isMac);
   if (!isMac) refreshSamsungStorage(target);
   renderQuickPaths(target);
   renderBreadcrumbs("");
@@ -590,7 +391,6 @@ async function openStorage(targetId) {
       if (modeRes.ok) {
         els.vaultModePill.textContent = "vault-only";
         els.vaultModePill.className = "pill pill-online";
-        els.meshModePill.textContent = "Mac: vault-only";
         setStatusLog("MacBook Cloud Vault is active.", modeRes.output);
       } else {
         setStatusLog("Could not reach MacBook via SSH; trying HTTP directly...", modeRes.output);
@@ -806,25 +606,11 @@ async function loadRemoteDirectory(path) {
   }
 }
 
-function isVideoFile(name) {
-  return /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(name || "");
-}
-
-function isAudioFile(name) {
-  return /\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(name || "");
-}
-
-function isImageFile(name) {
-  return /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(name || "");
-}
-
-function isPdfFile(name) {
-  return /\.pdf$/i.test(name || "");
-}
-
-function isTextFile(name) {
-  return /\.(txt|md|json|log|csv|py|js|ts|rs|html|css|xml|yaml|yml|sh|bat|ps1|ini|conf)$/i.test(name || "");
-}
+function isVideoFile(name) { return /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(name || ""); }
+function isAudioFile(name) { return /\.(mp3|wav|flac|ogg|m4a|aac|opus)$/i.test(name || ""); }
+function isImageFile(name) { return /\.(jpg|jpeg|png|webp|gif|bmp)$/i.test(name || ""); }
+function isPdfFile(name) { return /\.pdf$/i.test(name || ""); }
+function isTextFile(name) { return /\.(txt|md|json|log|csv|py|js|ts|rs|html|css|xml|yaml|yml|sh|bat|ps1|ini|conf)$/i.test(name || ""); }
 
 function getMediaStreamUrl(target, entry) {
   const baseUrl = target.base_url.replace(/\/+$/, "");
@@ -850,11 +636,8 @@ function updateSelectionBar() {
 }
 
 function toggleSelectEntry(entry) {
-  if (state.selectedPaths.has(entry.path)) {
-    state.selectedPaths.delete(entry.path);
-  } else {
-    state.selectedPaths.add(entry.path);
-  }
+  if (state.selectedPaths.has(entry.path)) state.selectedPaths.delete(entry.path);
+  else state.selectedPaths.add(entry.path);
   if (state.selectedPaths.size === 0) state.selectionMode = false;
   updateSelectionBar();
   const target = getStorageTarget(state.activeStorageId);
@@ -875,12 +658,7 @@ function attachLongPress(el, entry) {
       if (target) renderFileList(state.currentEntries, target);
     }, 450);
   };
-  const cancel = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
   el.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target.closest("button") || e.target.closest("input")) return;
     start();
@@ -911,19 +689,14 @@ async function downloadSingleEntry(entry, target) {
   state.lastSavedPath = res.saved_path;
   els.transferOpenBtn.classList.remove("hidden");
   els.statusOpenFileBtn.classList.remove("hidden");
-  setStatusLog(
-    `Saved ${entry.name} (${formatBytes(res.bytes)}) at ${formatSpeed(res.speed_bps)}.`
-  );
+  setStatusLog(`Saved ${entry.name} (${formatBytes(res.bytes)}) at ${formatSpeed(res.speed_bps)}.`);
   return res;
 }
 
 function openMediaPreview(entry, target) {
   const fileEntries = state.currentEntries.filter((e) => !e.is_dir);
   state.previewList = fileEntries;
-  state.previewIndex = Math.max(
-    0,
-    fileEntries.findIndex((e) => e.path === entry.path)
-  );
+  state.previewIndex = Math.max(0, fileEntries.findIndex((e) => e.path === entry.path));
   renderMediaPreview(target);
   els.mediaModal.classList.remove("hidden");
 }
@@ -939,35 +712,24 @@ function renderMediaPreview(target) {
   els.mediaStage.innerHTML = "";
   if (isVideoFile(entry.name)) {
     const video = document.createElement("video");
-    video.controls = true;
-    video.autoplay = true;
-    video.playsInline = true;
-    video.preload = "metadata";
-    video.src = streamUrl;
+    video.controls = true; video.autoplay = true; video.playsInline = true; video.preload = "metadata"; video.src = streamUrl;
     els.mediaStage.appendChild(video);
   } else if (isAudioFile(entry.name)) {
     const wrap = document.createElement("div");
     wrap.style.cssText = "width:90%;padding:28px 16px;text-align:center;";
     const title = document.createElement("div");
-    title.className = "mono";
-    title.style.marginBottom = "14px";
-    title.textContent = `♪ ${entry.name}`;
+    title.className = "mono"; title.style.marginBottom = "14px"; title.textContent = `♪ ${entry.name}`;
     const audio = document.createElement("audio");
-    audio.controls = true;
-    audio.autoplay = true;
-    audio.style.width = "100%";
-    audio.src = streamUrl;
+    audio.controls = true; audio.autoplay = true; audio.style.width = "100%"; audio.src = streamUrl;
     wrap.append(title, audio);
     els.mediaStage.appendChild(wrap);
   } else if (isImageFile(entry.name)) {
     const img = document.createElement("img");
-    img.src = streamUrl;
-    img.alt = entry.name;
+    img.src = streamUrl; img.alt = entry.name;
     els.mediaStage.appendChild(img);
   } else if (isPdfFile(entry.name)) {
     const frame = document.createElement("iframe");
-    frame.src = streamUrl;
-    frame.style.cssText = "width:100%;height:66vh;border:0;background:#111;";
+    frame.src = streamUrl; frame.style.cssText = "width:100%;height:66vh;border:0;background:#111;";
     els.mediaStage.appendChild(frame);
   } else if (isTextFile(entry.name)) {
     const pre = document.createElement("pre");
@@ -996,9 +758,7 @@ function closeMediaPreview() {
 function renderFileList(entries, target) {
   const baseUrl = target.base_url.replace(/\/+$/, "");
   const query = state.fileFilter.trim().toLowerCase();
-  const visible = query
-    ? entries.filter((e) => e.name.toLowerCase().includes(query))
-    : entries;
+  const visible = query ? entries.filter((e) => e.name.toLowerCase().includes(query)) : entries;
 
   updateSelectionBar();
 
@@ -1018,23 +778,16 @@ function renderFileList(entries, target) {
 
   for (const entry of visible) {
     const isSelected = state.selectedPaths.has(entry.path);
-    const isMedia =
-      !entry.is_dir &&
-      (isVideoFile(entry.name) || isAudioFile(entry.name) || isImageFile(entry.name));
 
     if (state.viewMode === "grid") {
       const card = document.createElement("div");
       card.className = `grid-card${isSelected ? " is-selected" : ""}`;
-
       if (state.selectionMode || isSelected) {
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.className = "select-check grid-check";
         cb.checked = isSelected;
-        cb.addEventListener("click", (e) => {
-          e.stopPropagation();
-          toggleSelectEntry(entry);
-        });
+        cb.addEventListener("click", (e) => { e.stopPropagation(); toggleSelectEntry(entry); });
         card.appendChild(cb);
       }
 
@@ -1042,33 +795,21 @@ function renderFileList(entries, target) {
       thumb.className = "grid-thumb";
       if (!entry.is_dir && isImageFile(entry.name)) {
         const img = document.createElement("img");
-        img.loading = "lazy";
-        img.src = getMediaStreamUrl(target, entry);
-        img.alt = entry.name;
+        img.loading = "lazy"; img.src = getMediaStreamUrl(target, entry); img.alt = entry.name;
         thumb.appendChild(img);
-      } else if (entry.is_dir) {
-        thumb.textContent = "📁 Folder";
-      } else if (isVideoFile(entry.name)) {
-        thumb.textContent = "▶ Video";
-      } else {
-        thumb.textContent = "📄 File";
-      }
+      } else if (entry.is_dir) thumb.textContent = "📁 Folder";
+      else if (isVideoFile(entry.name)) thumb.textContent = "▶ Video";
+      else thumb.textContent = "📄 File";
 
       const nameEl = document.createElement("div");
-      nameEl.className = "grid-name";
-      nameEl.title = entry.name;
-      nameEl.textContent = entry.name;
+      nameEl.className = "grid-name"; nameEl.title = entry.name; nameEl.textContent = entry.name;
 
       card.append(thumb, nameEl);
       attachLongPress(card, entry);
       card.addEventListener("click", () => {
-        if (state.selectionMode) {
-          toggleSelectEntry(entry);
-        } else if (entry.is_dir) {
-          loadRemoteDirectory(entry.path);
-        } else {
-          openMediaPreview(entry, target);
-        }
+        if (state.selectionMode) toggleSelectEntry(entry);
+        else if (entry.is_dir) loadRemoteDirectory(entry.path);
+        else openMediaPreview(entry, target);
       });
       els.fileList.appendChild(card);
       continue;
@@ -1076,10 +817,7 @@ function renderFileList(entries, target) {
 
     const row = document.createElement("div");
     row.className = `file-row${entry.is_dir ? " is-dir" : ""}${isSelected ? " is-selected" : ""}`;
-
-    const sizeText = entry.is_dir
-      ? ""
-      : entry.size_label || formatBytes(entry.size_bytes);
+    const sizeText = entry.is_dir ? "" : entry.size_label || formatBytes(entry.size_bytes);
 
     row.innerHTML = `
       <div class="file-main">
@@ -1093,13 +831,8 @@ function renderFileList(entries, target) {
 
     if (state.selectionMode || isSelected) {
       const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.className = "select-check";
-      cb.checked = isSelected;
-      cb.addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggleSelectEntry(entry);
-      });
+      cb.type = "checkbox"; cb.className = "select-check"; cb.checked = isSelected;
+      cb.addEventListener("click", (e) => { e.stopPropagation(); toggleSelectEntry(entry); });
       row.querySelector(".file-main").prepend(cb);
     }
 
@@ -1113,9 +846,7 @@ function renderFileList(entries, target) {
       if (event.target.closest("button") && menu.matches(":popover-open")) menu.hidePopover();
     });
     const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "btn btn-ghost file-more";
-    trigger.textContent = "⋯";
+    trigger.type = "button"; trigger.className = "btn btn-ghost file-more"; trigger.textContent = "⋯";
     trigger.setAttribute("aria-label", `Actions for ${entry.name}`);
     trigger.addEventListener("click", event => {
       event.stopPropagation();
@@ -1129,11 +860,9 @@ function renderFileList(entries, target) {
     actions.append(trigger, menu);
 
     if (entry.is_dir) {
-      row.tabIndex = 0;
-      row.setAttribute('role', 'button');
-      row.setAttribute('aria-label', `Open folder ${entry.name}`);
-      row.addEventListener('keydown', event => {
-        if ((event.key === 'Enter' || event.key === ' ') && event.target === row) {
+      row.tabIndex = 0; row.setAttribute("role", "button"); row.setAttribute("aria-label", `Open folder ${entry.name}`);
+      row.addEventListener("keydown", event => {
+        if ((event.key === "Enter" || event.key === " ") && event.target === row) {
           event.preventDefault();
           loadRemoteDirectory(entry.path);
         }
@@ -1146,30 +875,20 @@ function renderFileList(entries, target) {
       row.style.cursor = "pointer";
       row.addEventListener("click", (e) => {
         if (e.target.closest("button") || e.target.closest("input")) return;
-        if (state.selectionMode) {
-          toggleSelectEntry(entry);
-        } else {
-          openMediaPreview(entry, target);
-        }
+        if (state.selectionMode) toggleSelectEntry(entry);
+        else openMediaPreview(entry, target);
       });
       const playBtn = document.createElement("button");
-      playBtn.type = "button";
-      playBtn.className = "btn btn-subtle btn-xs";
+      playBtn.type = "button"; playBtn.className = "btn btn-subtle btn-xs";
       playBtn.textContent = isVideoFile(entry.name) ? "Play Live" : isAudioFile(entry.name) ? "Play Song" : "Preview";
-      playBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openMediaPreview(entry, target);
-      });
+      playBtn.addEventListener("click", (e) => { e.stopPropagation(); openMediaPreview(entry, target); });
       menu.appendChild(playBtn);
 
       const dlBtn = document.createElement("button");
-      dlBtn.type = "button";
-      dlBtn.className = "btn btn-primary btn-xs";
-      dlBtn.textContent = "Download";
+      dlBtn.type = "button"; dlBtn.className = "btn btn-primary btn-xs"; dlBtn.textContent = "Download";
       dlBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
-        dlBtn.disabled = true;
-        dlBtn.textContent = "Saving...";
+        dlBtn.disabled = true; dlBtn.textContent = "Saving...";
         const progress = { kind: "download", file_name: entry.name, bytes_done: 0 };
         updateTransferBar(progress);
         try {
@@ -1180,38 +899,25 @@ function renderFileList(entries, target) {
             username: target.username || null,
             password: target.password || null,
           });
-          setStatusLog(
-            `Saved ${entry.name} (${formatBytes(res.bytes)}) at ${formatSpeed(res.speed_bps)}.`
-          );
+          setStatusLog(`Saved ${entry.name} (${formatBytes(res.bytes)}) at ${formatSpeed(res.speed_bps)}.`);
           dlBtn.textContent = "Saved";
-          setTimeout(() => {
-            dlBtn.textContent = "Download";
-            dlBtn.disabled = false;
-          }, 1500);
+          setTimeout(() => { dlBtn.textContent = "Download"; dlBtn.disabled = false; }, 1500);
         } catch (err) {
           updateTransferBar({ ...progress, error: true });
           setStatusLog(`Download failed: ${err}`);
-          dlBtn.textContent = "Download";
-          dlBtn.disabled = false;
+          dlBtn.textContent = "Download"; dlBtn.disabled = false;
         }
       });
       menu.appendChild(dlBtn);
     }
 
     const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "btn btn-ghost btn-xs";
-    renameBtn.textContent = "Rename";
-    renameBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openPromptModal({ kind: "rename", entry });
-    });
+    renameBtn.type = "button"; renameBtn.className = "btn btn-ghost btn-xs"; renameBtn.textContent = "Rename";
+    renameBtn.addEventListener("click", (e) => { e.stopPropagation(); openPromptModal({ kind: "rename", entry }); });
     menu.appendChild(renameBtn);
 
     const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-stop btn-xs";
-    delBtn.textContent = "Trash";
+    delBtn.type = "button"; delBtn.className = "btn btn-stop btn-xs"; delBtn.textContent = "Trash";
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       state.pendingDelete = { entry, target };
@@ -1242,525 +948,20 @@ function openPromptModal(mode) {
   els.promptTextInput.focus();
 }
 
-/* ==================== LLAMA.CPP WEB UI STATE & HELPERS ==================== */
-
-function loadLlamaSettings() {
-  try {
-    const raw = localStorage.getItem("ai_mesh_llama_settings_v1");
-    if (raw) {
-      state.llamaSettings = { ...DEFAULT_LLAMA_SETTINGS, ...JSON.parse(raw) };
-    }
-  } catch {
-    state.llamaSettings = { ...DEFAULT_LLAMA_SETTINGS };
-  }
-  updateSamplerSummary();
-}
-
-function saveLlamaSettings() {
-  localStorage.setItem(
-    "ai_mesh_llama_settings_v1",
-    JSON.stringify(state.llamaSettings)
-  );
-  updateSamplerSummary();
-}
-
-function updateSamplerSummary() {
-  const s = state.llamaSettings;
-  els.samplerSummaryPill.textContent = `Temp ${s.temperature} · Top-K ${s.top_k} · Top-P ${s.top_p} · Output ${s.max_tokens === -1 ? "server limit" : s.max_tokens}`;
-}
-
-function openLlamaSettings() {
-  const s = state.llamaSettings;
-  els.setSystemPrompt.value = s.systemPrompt || "";
-  els.setTemp.value = s.temperature;
-  els.setTopK.value = s.top_k;
-  els.setTopP.value = s.top_p;
-  els.setMinP.value = s.min_p;
-  els.setRepeatPenalty.value = s.repeat_penalty;
-  els.setMaxTokens.value = s.max_tokens;
-  els.setSeed.value = s.seed;
-  els.setShowThinking.checked = Boolean(s.showThinking);
-  els.llamaSettingsModal.classList.remove("hidden");
-}
-
-function loadConversations() {
-  try {
-    const raw = localStorage.getItem("ai_mesh_conversations_v1");
-    state.conversations = raw ? JSON.parse(raw) : [];
-  } catch {
-    state.conversations = [];
-  }
-  if (state.conversations.length === 0) {
-    createNewConversation(false);
-  } else {
-    state.activeConvId = state.conversations[0].id;
-    state.messages = state.conversations[0].messages || [];
-  }
-  renderConversationList();
-}
-
-function saveConversations() {
-  const active = state.conversations.find((c) => c.id === state.activeConvId);
-  if (active) {
-    active.messages = state.messages;
-    const firstUser = state.messages.find((m) => m.role === "user");
-    if (firstUser && active.title === "New Chat") {
-      active.title = firstUser.content.slice(0, 32).replace(/\s+/g, " ");
-    }
-  }
-  localStorage.setItem(
-    "ai_mesh_conversations_v1",
-    JSON.stringify(state.conversations.slice(0, 30))
-  );
-  renderConversationList();
-}
-
-function createNewConversation(render = true) {
-  const conv = {
-    id: `conv-${Date.now()}`,
-    title: "New Chat",
-    messages: [],
-  };
-  state.conversations.unshift(conv);
-  state.activeConvId = conv.id;
-  state.messages = conv.messages;
-  if (render) {
-    saveConversations();
-    renderChat();
-  }
-}
-
-function renderConversationList() {
-  els.llamaConvList.innerHTML = "";
-  for (const conv of state.conversations) {
-    const row = document.createElement("div");
-    row.className = `conv-item${conv.id === state.activeConvId ? " active" : ""}`;
-    row.innerHTML = `<span class="conv-title" title="${escapeHtml(conv.title)}">${escapeHtml(conv.title)}</span>`;
-    row.addEventListener("click", () => {
-      state.activeConvId = conv.id;
-      state.messages = conv.messages || [];
-      renderConversationList();
-      renderChat();
-    });
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-ghost btn-xs";
-    delBtn.textContent = "×";
-    delBtn.title = "Delete chat";
-    delBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      state.conversations = state.conversations.filter((c) => c.id !== conv.id);
-      if (state.conversations.length === 0) {
-        createNewConversation(false);
-      } else if (state.activeConvId === conv.id) {
-        state.activeConvId = state.conversations[0].id;
-        state.messages = state.conversations[0].messages || [];
-      }
-      saveConversations();
-      renderChat();
-    });
-    row.appendChild(delBtn);
-    els.llamaConvList.appendChild(row);
-  }
-}
-
-function renderFormattedText(rawText) {
-  const container = document.createElement("div");
-  container.className = "msg-body";
-
-  let text = String(rawText ?? "");
-  const thinkMatch = text.match(/<think>([\s\S]*?)<\/think>/i);
-  if (thinkMatch) {
-    const thinkContent = thinkMatch[1].trim();
-    text = text.replace(thinkMatch[0], "").trim();
-    if (state.llamaSettings.showThinking && thinkContent) {
-      const details = document.createElement("details");
-      details.className = "think-block";
-      details.innerHTML = `<summary>Thinking Process</summary><div class="think-body">${escapeHtml(thinkContent)}</div>`;
-      container.appendChild(details);
-    }
-  }
-
-  const parts = text.split(/(```[\s\S]*?```)/g);
-  for (const part of parts) {
-    if (part.startsWith("```") && part.endsWith("```")) {
-      const inner = part.slice(3, -3);
-      const nlIdx = inner.indexOf("\n");
-      const lang = nlIdx !== -1 ? inner.slice(0, nlIdx).trim() : "code";
-      const code = nlIdx !== -1 ? inner.slice(nlIdx + 1) : inner;
-
-      const wrap = document.createElement("div");
-      wrap.className = "code-block-wrap";
-      wrap.innerHTML = `
-        <div class="code-block-head">
-          <span>${escapeHtml(lang || "code")}</span>
-          <button type="button" class="btn btn-ghost btn-xs copy-code-btn">Copy</button>
-        </div>
-        <pre class="code-block-pre">${escapeHtml(code)}</pre>
-      `;
-      wrap.querySelector(".copy-code-btn").addEventListener("click", async (e) => {
-        await navigator.clipboard.writeText(code);
-        e.target.textContent = "Copied";
-        setTimeout(() => (e.target.textContent = "Copy"), 1000);
-      });
-      container.appendChild(wrap);
-    } else if (part) {
-      const span = document.createElement("span");
-      const formatted = escapeHtml(part)
-        .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
-        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      span.innerHTML = formatted;
-      container.appendChild(span);
-    }
-  }
-
-  return container;
-}
-
-/* ==================== AI VIEW ==================== */
-
-async function loadMacBookModels() {
-  const selects = [els.macModelSelect, els.homeMacModelSelect].filter(Boolean);
-  for (const s of selects) {
-    s.disabled = true;
-    s.innerHTML = `<option value="">Loading models...</option>`;
-  }
-  try {
-    const models = await invoke("macbook_models");
-    for (const s of selects) s.innerHTML = "";
-    if (!models || models.length === 0) {
-      for (const s of selects) s.innerHTML = `<option value="">No GGUF models found</option>`;
-      if (els.homeMacModelsLabel) els.homeMacModelsLabel.textContent = "No GGUF models found";
-      return;
-    }
-    if (els.homeMacModelsLabel) {
-      els.homeMacModelsLabel.textContent = `${models.length} model(s) installed`;
-    }
-    for (const m of models) {
-      for (const s of selects) {
-        const opt = document.createElement("option");
-        opt.value = m.name;
-        opt.textContent = `${m.name}${m.size ? ` (${m.size})` : ""}${m.active ? " · Active" : ""}`;
-        if (m.active) opt.selected = true;
-        s.appendChild(opt);
-      }
-      if (m.active) state.activeMacModel = m.name;
-    }
-  } catch (err) {
-    for (const s of selects) s.innerHTML = `<option value="">SSH unavailable</option>`;
-    if (els.homeMacModelsLabel) els.homeMacModelsLabel.textContent = "Llama Chat (SSH offline)";
-    logDebug(`Load MacBook models error: ${err}`);
-  } finally {
-    for (const s of selects) s.disabled = false;
-  }
-}
-
-function openMacBookAi() {
-  state.aiTargetNodeId = "macbook-air";
-  showView("ai", "MacBook Air · Llama Chat");
-  els.macbookAiBar.classList.remove("hidden");
-  els.macModelSelect.classList.remove("hidden");
-  els.macModelRefreshBtn.classList.remove("hidden");
-  els.aiBarTitle.textContent = "MacBook AI Mode (:8080)";
-  els.aiEndpointPill.textContent = "http://100.126.122.104:8080";
-  els.aiStopBtn.classList.remove("hidden");
-  els.aiActiveModel.textContent = "Starting AI mode (stopping Vault)...";
-  els.aiActiveLed.classList.remove("online");
-  renderChat();
-
-  openReadyChat("macbook-air");
-  loadMacBookModels();
-}
-
-function openMsiAi() {
-  state.aiTargetNodeId = "msi-workstation";
-  showView("ai", "MSI Workstation · Llama Chat");
-  openReadyChat("msi-workstation");
-  els.macbookAiBar.classList.remove("hidden");
-  els.macModelSelect.classList.add("hidden");
-  els.macModelRefreshBtn.classList.add("hidden");
-  els.aiBarTitle.textContent = "MSI Local AI (:8080)";
-  els.aiEndpointPill.textContent = "http://127.0.0.1:8080";
-  els.aiStopBtn.classList.add("hidden");
-  renderChat();
-  pingMesh();
-}
-
-function renderAiStatus() {
-  const targetH = state.healthById[state.aiTargetNodeId];
-  const local = state.aiTargetNodeId === "msi-workstation";
-  const isOnline = local ? state.msiPhase === "ready" && !state.msiCommand : Boolean(targetH?.online);
-  els.aiActiveLed.classList.toggle("online", isOnline);
-  const label =
-    state.aiTargetNodeId === "msi-workstation"
-      ? "Qwen3.5-9B (Local)"
-      : state.activeMacModel || "llama-server";
-  if (isOnline) {
-    els.aiActiveModel.textContent = local ? `${label} · Online` : `${label} · Online (${targetH.latency_ms} ms)`;
-  } else {
-    els.aiActiveModel.textContent = "Offline / Starting...";
-  }
-}
-
-function mountLlamaChat() {
-  const node = getNode(state.aiTargetNodeId);
-  const frame = document.getElementById('native-llama-frame');
-  const url = node.url.replace(/\/+$/, '') + '/';
-  if (frame.getAttribute("src") !== url) frame.src = url;
-}
-
-let chatAttempt = 0;
-let macStarting;
-async function openReadyChat(nodeId) {
-  const attempt = ++chatAttempt;
-  const stillHere = () => attempt === chatAttempt && state.currentView === "ai" && state.aiTargetNodeId === nodeId;
-  const startup = document.getElementById("chat-startup");
-  const title = document.getElementById("chat-startup-title");
-  const detail = document.getElementById("chat-startup-detail");
-  const retry = document.getElementById("chat-retry");
-  const frame = document.getElementById("native-llama-frame");
-  const node = getNode(nodeId);
-  if (!node) return;
-  const ready = () => invoke("llama_chat_ready", { local: nodeId === "msi-workstation" }).catch(() => false);
-  startup.classList.remove("hidden");
-  frame.classList.add("hidden");
-  retry.classList.add("hidden");
-  title.textContent = "Connecting to Llama Chat";
-  detail.textContent = node.name;
-  try {
-    let online = await ready();
-    if (!stillHere()) return;
-    if (!online && nodeId === "macbook-air") {
-      title.textContent = "Starting MacBook AI";
-      detail.textContent = "Chat opens when the model is ready.";
-      macStarting ||= invoke("macbook_mode", { modeArg: "ai-only" }).finally(() => { macStarting = null; });
-      const mode = macStarting.then(result => result.ok ? null : result.output, error => String(error));
-      let failure;
-      mode.then(error => { failure = error; });
-      for (let i = 0; i < 65 && !online && stillHere(); i++) {
-        if (failure) throw Error(failure);
-        await new Promise(resolve => setTimeout(resolve, 900));
-        if (!stillHere()) return;
-        online = await ready();
-      }
-    }
-    if (!stillHere()) return;
-    if (!online) throw Error("The AI server is not ready. Check the device and try again.");
-    mountLlamaChat();
-    startup.classList.add("hidden");
-    frame.classList.remove("hidden");
-  } catch (error) {
-    if (!stillHere()) return;
-    title.textContent = "Chat unavailable";
-    detail.textContent = error.message;
-    retry.onclick = () => openReadyChat(nodeId);
-    retry.classList.remove("hidden");
-  }
-}
-
 async function refreshSamsungStorage(target) {
-  const used = document.getElementById('samsung-used');
-  const free = document.getElementById('samsung-free');
-  used.textContent = free.textContent = 'Checking…';
+  const used = document.getElementById("samsung-used");
+  const free = document.getElementById("samsung-free");
+  used.textContent = free.textContent = "Checking…";
   try {
-    const info = await invoke('samsung_live_stats', { baseUrl: target?.base_url || null });
-    used.textContent = info.used || 'Unavailable';
-    free.textContent = info.free || 'Unavailable';
-    document.getElementById('samsung-total').textContent = info.total || 'Unavailable';
-    document.getElementById('samsung-ram').textContent = info.ram || 'Unavailable';
+    const info = await invoke("samsung_live_stats", { baseUrl: target?.base_url || null });
+    used.textContent = info.used || "Unavailable";
+    free.textContent = info.free || "Unavailable";
+    document.getElementById("samsung-total").textContent = info.total || "Unavailable";
+    document.getElementById("samsung-ram").textContent = info.ram || "Unavailable";
   } catch {
-    used.textContent = free.textContent = 'Device unreachable';
-    document.getElementById('samsung-total').textContent = 'Unavailable';
-    document.getElementById('samsung-ram').textContent = 'Unavailable';
-  }
-}
-
-function renderChat() {
-  if (state.messages.length === 0) {
-    const label =
-      state.aiTargetNodeId === "msi-workstation"
-        ? "MSI Workstation (Local :8080)"
-        : "MacBook Air (:8080)";
-    els.chatStream.innerHTML = `
-      <div class="empty-state">
-        <div class="empty-title">${label}</div>
-        <p class="empty-desc">llama.cpp Web UI ready. Configure samplers via ⚙ Settings or start chatting below.</p>
-      </div>
-    `;
-    return;
-  }
-
-  els.chatStream.innerHTML = "";
-  state.messages.forEach((m, idx) => {
-    const div = document.createElement("div");
-    div.className = `msg ${m.role}`;
-    div.innerHTML = `
-      <div class="msg-meta">
-        <span class="msg-role">${escapeHtml(m.label)}</span>
-        <div class="msg-meta-right">
-          <span class="mono">${escapeHtml(m.telemetry || "")}</span>
-        </div>
-      </div>
-    `;
-
-    const actions = div.querySelector(".msg-meta-right");
-
-    const copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.className = "btn btn-ghost btn-xs";
-    copyBtn.textContent = "Copy";
-    copyBtn.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(m.content);
-      copyBtn.textContent = "Copied";
-      setTimeout(() => (copyBtn.textContent = "Copy"), 1000);
-    });
-    actions.appendChild(copyBtn);
-
-    if (m.role === "user") {
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.className = "btn btn-ghost btn-xs";
-      editBtn.textContent = "Edit";
-      editBtn.addEventListener("click", () => {
-        els.promptInput.value = m.content;
-        state.messages = state.messages.slice(0, idx);
-        saveConversations();
-        renderChat();
-        els.promptInput.focus();
-      });
-      actions.appendChild(editBtn);
-    }
-
-    if (m.role === "assistant" && idx === state.messages.length - 1) {
-      const regenBtn = document.createElement("button");
-      regenBtn.type = "button";
-      regenBtn.className = "btn btn-ghost btn-xs";
-      regenBtn.textContent = "Regenerate";
-      regenBtn.addEventListener("click", () => regenerateLast());
-      actions.appendChild(regenBtn);
-    }
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn btn-ghost btn-xs";
-    delBtn.textContent = "×";
-    delBtn.title = "Delete message";
-    delBtn.addEventListener("click", () => {
-      state.messages.splice(idx, 1);
-      saveConversations();
-      renderChat();
-    });
-    actions.appendChild(delBtn);
-
-    div.appendChild(renderFormattedText(m.content));
-    els.chatStream.appendChild(div);
-  });
-  els.chatStream.scrollTop = els.chatStream.scrollHeight;
-}
-
-async function runCompletion() {
-  const target = getNode(state.aiTargetNodeId);
-  if (!target || state.busyChat) return;
-
-  const baseUrl = target.url.replace(/\/+$/, "");
-  const modelName =
-    state.aiTargetNodeId === "macbook-air" && state.activeMacModel
-      ? state.activeMacModel
-      : target.model;
-
-  const s = state.llamaSettings;
-  const history = [];
-  if (s.systemPrompt && s.systemPrompt.trim()) {
-    history.push({ role: "system", content: s.systemPrompt.trim() });
-  }
-  for (const m of state.messages) {
-    if (m.role === "user" || m.role === "assistant") {
-      history.push({ role: m.role, content: m.content });
-    }
-  }
-
-  state.busyChat = true;
-  els.sendBtn.disabled = true;
-  els.sendBtn.textContent = "...";
-  setStatusLog(`Generating on ${target.name}...`);
-
-  try {
-    const res = await invoke("send_chat_completion", {
-      req: {
-        node_id: target.id,
-        base_url: baseUrl,
-        model: modelName,
-        messages: history,
-        temperature: Number(s.temperature),
-        max_tokens: Number(s.max_tokens),
-        top_k: Number(s.top_k),
-        top_p: Number(s.top_p),
-        min_p: Number(s.min_p),
-        repeat_penalty: Number(s.repeat_penalty),
-        seed: Number(s.seed),
-      },
-    });
-    const tokParts = [];
-    if (res.completion_tokens != null) tokParts.push(`${res.completion_tokens} tok`);
-    if (res.tokens_per_sec != null) tokParts.push(`${res.tokens_per_sec.toFixed(1)} t/s`);
-    tokParts.push(`${res.latency_ms} ms`);
-
-    state.messages.push({
-      role: "assistant",
-      label: modelName,
-      telemetry: tokParts.join(" · "),
-      content: res.content,
-    });
-    saveConversations();
-    setStatusLog(`Reply received (${tokParts.join(" · ")}).`);
-  } catch (err) {
-    state.messages.push({
-      role: "error",
-      label: "Error",
-      telemetry: baseUrl,
-      content: String(err),
-    });
-    setStatusLog(`Chat error: ${err}`);
-  } finally {
-    state.busyChat = false;
-    els.sendBtn.disabled = false;
-    els.sendBtn.textContent = "Send";
-    renderChat();
-  }
-}
-
-async function sendPrompt() {
-  const text = els.promptInput.value.trim();
-  if (!text || state.busyChat) return;
-
-  const target = getNode(state.aiTargetNodeId);
-  if (!target) return;
-
-  const modelName =
-    state.aiTargetNodeId === "macbook-air" && state.activeMacModel
-      ? state.activeMacModel
-      : target.model;
-
-  state.messages.push({
-    role: "user",
-    label: "You",
-    telemetry: modelName,
-    content: text,
-  });
-  els.promptInput.value = "";
-  saveConversations();
-  renderChat();
-  await runCompletion();
-}
-
-async function regenerateLast() {
-  if (state.busyChat || state.messages.length === 0) return;
-  if (state.messages[state.messages.length - 1].role === "assistant") {
-    state.messages.pop();
-    saveConversations();
-    renderChat();
-    await runCompletion();
+    used.textContent = free.textContent = "Device unreachable";
+    document.getElementById("samsung-total").textContent = "Unavailable";
+    document.getElementById("samsung-ram").textContent = "Unavailable";
   }
 }
 
@@ -1791,50 +992,36 @@ function escapeHtml(str) {
 /* ==================== EVENT LISTENERS ==================== */
 
 els.navHomeBtn.addEventListener("click", () => {
-  showView("home", "AI Mesh Controller");
+  showView("home", "Mesh Cloud Storage");
   pingMesh();
-  refreshMacMeshStatus();
 });
-els.navMacAiBtn.addEventListener("click", openMacBookAi);
-document.getElementById("nav-msi-ai-btn").addEventListener("click", openMsiAi);
 els.navMacCloudBtn.addEventListener("click", () => openStorage("macbook-vault"));
 els.navSamsungBtn.addEventListener("click", () => openStorage("samsung-storage"));
 
 els.refreshViewBtn.addEventListener("click", () => {
   if (state.currentView === "home") {
     pingMesh();
-    refreshMacMeshStatus();
   } else if (state.currentView === "storage") {
-    if (state.activeStorageId === 'samsung-storage') refreshSamsungStorage(getStorageTarget('samsung-storage'));
+    if (state.activeStorageId === "samsung-storage") refreshSamsungStorage(getStorageTarget("samsung-storage"));
     if (state.activeStorageId === "macbook-vault") refreshMacMeshStatus();
     loadRemoteDirectory(state.filesPath);
-  } else if (state.currentView === "ai") {
-    pingMesh();
-    refreshMacMeshStatus();
   }
 });
 
 document.getElementById("open-samsung-storage").addEventListener("click", () => openStorage("samsung-storage"));
-
 els.openMacCloudBtn.addEventListener("click", () => openStorage("macbook-vault"));
-els.openMacAiBtn.addEventListener("click", openMacBookAi);
 
 els.macVaultOffBtn.addEventListener("click", async () => {
-  setStatusLog("Stopping MacBook services...");
+  setStatusLog("Stopping MacBook Vault...");
   const res = await invoke("macbook_mode", { modeArg: "off" });
   setStatusLog(res.ok ? "MacBook services stopped." : res.output);
-  els.meshModePill.textContent = "Mac: off";
   els.vaultModePill.textContent = "off";
   els.vaultModePill.className = "pill";
 });
 
-els.msiStartBtn.addEventListener("click", () => changeMsiState(true));
-els.msiStopBtn.addEventListener("click", () => changeMsiState(false));
-els.msiChatBtn.addEventListener("click", openMsiAi);
-
 els.storageRefreshBtn.addEventListener("click", () => {
   loadRemoteDirectory(state.filesPath);
-  if (state.activeStorageId === 'samsung-storage') refreshSamsungStorage(getStorageTarget('samsung-storage'));
+  if (state.activeStorageId === "samsung-storage") refreshSamsungStorage(getStorageTarget("samsung-storage"));
 });
 els.filesUpBtn.addEventListener("click", () => {
   if (!state.filesPath) return;
@@ -1912,9 +1099,7 @@ async function uploadFilesToActiveStorage(files) {
           password: target.password || null,
         });
       }
-      setStatusLog(
-        `Uploaded ${file.name} (${formatBytes(res.bytes || file.size)}) at ${formatSpeed(res.speed_bps)}.`
-      );
+      setStatusLog(`Uploaded ${file.name} (${formatBytes(res.bytes || file.size)}) at ${formatSpeed(res.speed_bps)}.`);
     }
     await loadRemoteDirectory(state.filesPath);
   } catch (err) {
@@ -2016,14 +1201,7 @@ function openStorageSettings(targetId) {
 els.storageEditBtn.addEventListener("click", () => openStorageSettings(state.activeStorageId));
 els.homeSamsungSettingsBtn?.addEventListener("click", () => openStorageSettings("samsung-storage"));
 els.homeMacSettingsBtn?.addEventListener("click", () => openStorageSettings("macbook-vault"));
-els.copyPairCodeBtn?.addEventListener("click", async () => {
-  const code = state.gatewayInfo?.pairing_code || els.winPairCode?.textContent || "";
-  if (!code || code === "—") return;
-  await navigator.clipboard.writeText(code).catch(() => {});
-  els.copyPairCodeBtn.textContent = "Copied";
-  setStatusLog("Phone pairing code copied to clipboard.");
-  setTimeout(() => { els.copyPairCodeBtn.textContent = "Copy"; }, 1400);
-});
+
 els.closeStorageBtn.addEventListener("click", () => els.storageModal.classList.add("hidden"));
 els.cancelStorageBtn.addEventListener("click", () => els.storageModal.classList.add("hidden"));
 els.storageForm.addEventListener("submit", async (e) => {
@@ -2040,11 +1218,8 @@ els.storageForm.addEventListener("submit", async (e) => {
   els.storageTitle.textContent = target.label;
   els.storageUrlLabel.textContent = target.base_url;
   renderHomeStatus();
-  if (state.currentView === "storage") {
-    loadRemoteDirectory("");
-  } else {
-    pingMesh();
-  }
+  if (state.currentView === "storage") loadRemoteDirectory("");
+  else pingMesh();
   setStatusLog(`Saved ${target.label}.`);
 });
 
@@ -2073,83 +1248,6 @@ els.confirmDeleteBtn.addEventListener("click", async () => {
     els.confirmDeleteBtn.disabled = false;
     els.confirmDeleteBtn.textContent = "Trash";
   }
-});
-
-els.aiStopBtn.addEventListener("click", async () => {
-  setStatusLog("Stopping MacBook AI...");
-  const res = await invoke("macbook_mode", { modeArg: "off" });
-  els.meshModePill.textContent = "Mac: off";
-  state.activeMacModel = "";
-  await pingMesh();
-  setStatusLog(res.ok ? "MacBook AI stopped." : res.output);
-});
-
-els.chatForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  sendPrompt();
-});
-els.promptInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) {
-    e.preventDefault();
-    sendPrompt();
-  }
-});
-els.toggleLlamaSidebarBtn.addEventListener("click", () => {
-  mountLlamaChat();
-});
-els.newChatBtn.addEventListener("click", () => createNewConversation(true));
-els.llamaSettingsBtn.addEventListener("click", openLlamaSettings);
-els.samplerSummaryPill.addEventListener("click", openLlamaSettings);
-els.closeLlamaSettingsBtn.addEventListener("click", () =>
-  els.llamaSettingsModal.classList.add("hidden")
-);
-els.cancelLlamaSettingsBtn.addEventListener("click", () =>
-  els.llamaSettingsModal.classList.add("hidden")
-);
-els.resetLlamaSettingsBtn.addEventListener("click", () => {
-  state.llamaSettings = { ...DEFAULT_LLAMA_SETTINGS };
-  saveLlamaSettings();
-  openLlamaSettings();
-});
-els.llamaSettingsForm.addEventListener("submit", (e) => {
-  e.preventDefault();
-  state.llamaSettings = {
-    systemPrompt: els.setSystemPrompt.value,
-    temperature: Number(els.setTemp.value),
-    top_k: Number(els.setTopK.value),
-    top_p: Number(els.setTopP.value),
-    min_p: Number(els.setMinP.value),
-    repeat_penalty: parseFloat(els.setRepeatPenalty.value) || 1.1,
-    max_tokens: Number.isNaN(parseInt(els.setMaxTokens.value, 10)) ? 4096 : parseInt(els.setMaxTokens.value, 10),
-    seed: parseInt(els.setSeed.value, 10) ?? -1,
-    showThinking: els.setShowThinking.checked,
-  };
-  saveLlamaSettings();
-  els.llamaSettingsModal.classList.add("hidden");
-  renderChat();
-  setStatusLog("Saved llama.cpp generation settings.");
-});
-
-els.chatAttachBtn.addEventListener("click", () => els.chatAttachInput.click());
-els.chatAttachInput.addEventListener("change", async (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const block = `\n\`\`\`${file.name}\n${text.slice(0, 12000)}\n\`\`\`\n`;
-    els.promptInput.value = `${els.promptInput.value}${block}`;
-    setStatusLog(`Attached ${file.name}.`);
-  } catch (err) {
-    setStatusLog(`Attach error: ${err}`);
-  } finally {
-    els.chatAttachInput.value = "";
-  }
-});
-
-els.clearChatBtn.addEventListener("click", () => {
-  state.messages = [];
-  saveConversations();
-  renderChat();
 });
 
 els.selectAllBtn.addEventListener("click", () => {
@@ -2184,18 +1282,14 @@ els.clearSelectionBtn.addEventListener("click", () => {
 els.batchDownloadBtn.addEventListener("click", async () => {
   const target = getStorageTarget(state.activeStorageId);
   if (!target) return;
-  const files = state.currentEntries.filter(
-    (e) => !e.is_dir && state.selectedPaths.has(e.path)
-  );
+  const files = state.currentEntries.filter((e) => !e.is_dir && state.selectedPaths.has(e.path));
   if (files.length === 0) {
     setStatusLog("Select at least one file to download.");
     return;
   }
   els.batchDownloadBtn.disabled = true;
   try {
-    for (const f of files) {
-      await downloadSingleEntry(f, target);
-    }
+    for (const f of files) await downloadSingleEntry(f, target);
     setStatusLog(`Downloaded ${files.length} file(s) to Downloads.`);
   } catch (err) {
     setStatusLog(`Batch download error: ${err}`);
@@ -2276,55 +1370,8 @@ els.mediaDownloadBtn.addEventListener("click", async () => {
   }
 });
 
-els.macModelRefreshBtn?.addEventListener("click", loadMacBookModels);
-els.macModelSelect?.addEventListener("change", async (e) => {
-  const model = e.target.value;
-  if (!model) return;
-  els.macModelSelect.disabled = true;
-  els.aiActiveModel.textContent = `Starting ${model}...`;
-  setStatusLog(`Starting ${model} on MacBook Air...`);
-  try {
-    const res = await invoke("macbook_start_ai", { model });
-    setStatusLog(res.message);
-    if (res.ok) {
-      state.activeMacModel = model;
-      await loadMacBookModels();
-      setTimeout(() => {
-        pingMesh();
-        mountLlamaChat();
-      }, 2000);
-    }
-  } catch (err) {
-    setStatusLog(`Model switch error: ${err}`);
-  } finally {
-    els.macModelSelect.disabled = false;
-  }
-});
-
-els.homeMacModelSelect?.addEventListener("change", async (e) => {
-  const model = e.target.value;
-  if (!model) return;
-  setStatusLog(`Starting ${model} on MacBook Air...`);
-  try {
-    const res = await invoke("macbook_start_ai", { model });
-    setStatusLog(res.message);
-    if (res.ok) {
-      state.activeMacModel = model;
-      await loadMacBookModels();
-      setTimeout(() => { pingMesh(); }, 2000);
-    }
-  } catch (err) {
-    setStatusLog(`Model switch error: ${err}`);
-  }
-});
-
-els.toggleDebugBtn.addEventListener("click", () => {
-  els.debugWrap.classList.toggle("hidden");
-});
-els.clearDebugBtn.addEventListener("click", () => {
-  state.debugLogs = [];
-  els.debugDrawer.textContent = "";
-});
+els.toggleDebugBtn.addEventListener("click", () => els.debugWrap.classList.toggle("hidden"));
+els.clearDebugBtn.addEventListener("click", () => { state.debugLogs = []; els.debugDrawer.textContent = ""; });
 
 window.addEventListener("DOMContentLoaded", async () => {
   try {
@@ -2333,18 +1380,15 @@ window.addEventListener("DOMContentLoaded", async () => {
         if (e?.payload) updateTransferBar(e.payload);
       });
     }
-    loadLlamaSettings();
-    loadConversations();
     const cfg = await invoke("load_nodes");
     state.mediaProxyPort = await invoke("get_media_proxy_port").catch(() => 0);
     state.nodes = cfg.nodes || [];
     state.storageTargets = cfg.storage_targets || [];
     renderHomeStatus();
-    setInterval(pollMsiState, 2200);
-    window.addEventListener("focus", pollMsiState);
     await pingMesh();
-    await refreshMacMeshStatus();
-    loadMacBookModels();
+    setInterval(() => {
+      if (state.currentView === "home") pingMesh();
+    }, 12000);
   } catch (err) {
     setStatusLog(`Startup error: ${err}`);
   }

@@ -3,11 +3,12 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::net::{TcpStream, UdpSocket};
-use std::thread;
+use std::net::TcpStream;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::task::JoinSet;
+
+mod win_share;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -28,76 +29,39 @@ fn is_tailscale_ipv4(ip: &str) -> bool {
 
 #[cfg(windows)]
 fn detect_windows_tailscale_ip() -> Option<String> {
-    if UdpSocket::bind("100.101.38.17:0").is_ok() {
-        return Some("100.101.38.17".to_string());
-    }
     let output = Command::new("ipconfig")
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
+    let mut in_tailscale = false;
+    let mut fallback: Option<String> = None;
     for line in text.lines() {
+        let trimmed = line.trim();
+        if !line.starts_with(' ') && !line.starts_with('\t') && trimmed.ends_with(':') {
+            in_tailscale = trimmed.to_lowercase().contains("tailscale");
+        }
         let lower = line.to_lowercase();
         if lower.contains("ipv4") || lower.contains("ip address") {
             if let Some((_, rhs)) = line.split_once(':') {
-                let candidate = rhs
-                    .split('(')
-                    .next()
-                    .unwrap_or(rhs)
-                    .trim();
+                let candidate = rhs.split('(').next().unwrap_or(rhs).trim();
                 if is_tailscale_ipv4(candidate) {
-                    return Some(candidate.to_string());
+                    if in_tailscale {
+                        return Some(candidate.to_string());
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(candidate.to_string());
+                    }
                 }
             }
         }
     }
-    None
+    fallback
 }
 
 #[cfg(not(windows))]
 fn detect_windows_tailscale_ip() -> Option<String> {
     None
-}
-
-#[cfg(windows)]
-fn start_pixel_gateway(app: &tauri::App) {
-    let installed = app.path().resource_dir().ok()
-        .map(|root| root.join("pixel-mesh").join("Start-Pixel-Gateway.ps1"));
-    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../pixel-mesh/Start-Pixel-Gateway.ps1");
-    let script = installed.filter(|path| path.is_file()).unwrap_or(source);
-    if !script.is_file() { return; }
-    let nodes_cfg = resolve_nodes_path(app.handle()).ok();
-    thread::spawn(move || {
-        let mut child: Option<std::process::Child> = None;
-        loop {
-            if let Some(ts_ip) = detect_windows_tailscale_ip() {
-                let addr = format!("{ts_ip}:8791");
-                let already_up = addr
-                    .parse()
-                    .ok()
-                    .is_some_and(|sock| TcpStream::connect_timeout(&sock, Duration::from_millis(300)).is_ok());
-                if !already_up {
-                    let active = child.as_mut().is_some_and(|process| process.try_wait().ok().flatten().is_none());
-                    if !active {
-                        let mut command = Command::new("powershell.exe");
-                        command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
-                            .arg(&script)
-                            .env("MESH_BIND", &ts_ip);
-                        if let Some(ref cfg) = nodes_cfg {
-                            command.env("MESH_NODES_CONFIG", cfg);
-                        }
-                        command
-                            .creation_flags(CREATE_NO_WINDOW)
-                            .stdout(std::process::Stdio::null())
-                            .stderr(std::process::Stdio::null());
-                        child = command.spawn().ok();
-                    }
-                }
-            }
-            thread::sleep(Duration::from_secs(8));
-        }
-    });
 }
 
 use std::collections::HashMap;
@@ -1407,26 +1371,86 @@ fn ensure_gateway_pairing_code() -> String {
     code
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QrPairingInfo {
+    pub win_ip: Option<String>,
+    pub port: u16,
+    pub pair_code: String,
+    pub mac_ip: String,
+    pub mac_user: String,
+    pub mac_pass: String,
+    pub samsung_ip: String,
+    pub qr_payload: String,
+    pub windows_storage: Option<StorageInfo>,
+}
+
+fn extract_host_from_url(url: &str, fallback: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+#[tauri::command]
+async fn get_qr_pairing_info(app: AppHandle) -> Result<QrPairingInfo, String> {
+    let cfg = load_nodes_inner(&app).unwrap_or_else(|_| default_mesh_config());
+    let mac_target = cfg.storage_targets.iter().find(|t| t.id == "macbook-vault");
+    let sam_target = cfg.storage_targets.iter().find(|t| t.id == "samsung-storage");
+    let mac_ip = mac_target
+        .map(|t| extract_host_from_url(&t.base_url, "100.126.122.104"))
+        .unwrap_or_else(|| "100.126.122.104".to_string());
+    let mac_user = mac_target.and_then(|t| t.username.clone()).unwrap_or_default();
+    let mac_pass = mac_target.and_then(|t| t.password.clone()).unwrap_or_default();
+    let samsung_ip = sam_target
+        .map(|t| extract_host_from_url(&t.base_url, "100.94.14.87"))
+        .unwrap_or_else(|| "100.94.14.87".to_string());
+
+    tokio::task::spawn_blocking(move || {
+        let win_ip = detect_windows_tailscale_ip();
+        let pair_code = ensure_gateway_pairing_code();
+        let windows_storage = get_windows_disk_info();
+        let qr_payload = serde_json::json!({
+            "w": win_ip.clone().unwrap_or_default(),
+            "p": 8791,
+            "c": pair_code,
+            "m": mac_ip,
+            "s": samsung_ip,
+            "u": mac_user,
+            "k": mac_pass,
+        })
+        .to_string();
+        QrPairingInfo {
+            win_ip,
+            port: 8791,
+            pair_code,
+            mac_ip,
+            mac_user,
+            mac_pass,
+            samsung_ip,
+            qr_payload,
+            windows_storage,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn get_gateway_info() -> Result<GatewayInfo, String> {
     tokio::task::spawn_blocking(|| {
         let tailscale_ip = detect_windows_tailscale_ip();
-        let gateway_running = tailscale_ip
-            .as_deref()
-            .and_then(|ip| format!("{ip}:8791").parse().ok())
-            .is_some_and(|sock| TcpStream::connect_timeout(&sock, Duration::from_millis(250)).is_ok());
+        let gateway_running = TcpStream::connect_timeout(
+            &"127.0.0.1:8791".parse().expect("loopback gateway"),
+            Duration::from_millis(200),
+        )
+        .is_ok();
         let gateway_url = tailscale_ip.as_deref().map(|ip| format!("http://{ip}:8791/"));
-        let mut node_cmd = Command::new("node");
-        node_cmd.arg("--version");
-        #[cfg(windows)]
-        node_cmd.creation_flags(CREATE_NO_WINDOW);
-        let node_available = node_cmd.output().is_ok_and(|o| o.status.success());
         let pairing_code = ensure_gateway_pairing_code();
         let windows_storage = get_windows_disk_info();
         GatewayInfo {
             tailscale_ip,
             gateway_running,
-            node_available,
+            node_available: true,
             pairing_code,
             gateway_url,
             windows_storage,
@@ -2910,8 +2934,8 @@ pub fn run() {
     tauri::Builder::default()
         .setup(move |app| {
             start_media_proxy(app.handle().clone(), proxy_client, proxy_auth, proxy_port);
-            #[cfg(windows)]
-            start_pixel_gateway(app);
+            let pair_code = ensure_gateway_pairing_code();
+            win_share::start_windows_storage_server(app.handle().clone(), pair_code);
             Ok(())
         })
         .manage(AppState {
@@ -2926,6 +2950,7 @@ pub fn run() {
             check_storage_online,
             get_storage_overview,
             get_gateway_info,
+            get_qr_pairing_info,
             reveal_in_explorer,
             ai_hardware_stats,
             llama_chat_ready,
