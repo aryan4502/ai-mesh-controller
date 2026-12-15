@@ -150,7 +150,6 @@
   <header>
     <span class="app-mark" aria-hidden="true"></span>
     <h1>Cloud Storage</h1>
-    <button class="btn-sm btn-primary" onclick="openQrScanner()">Scan QR</button>
     <button class="btn-sm" onclick="openDownloads()">Downloads</button>
     <button class="btn-sm" onclick="openSettingsModal()">⚙</button>
   </header>
@@ -172,12 +171,23 @@
 </div>
 
 <script>
-const DEFAULT_CFG = { winIp: '', macIp: '', samsungIp: '', vaultAuth: '', pairCode: '', paired: false };
+const DEFAULT_CFG = {
+  winIp: '100.116.73.47',
+  macIp: '100.126.122.104',
+  samsungIp: '100.94.14.87',
+  vaultAuth: 'Basic ' + btoa('aryan:OiuwWZdz9vzB_M5nDrEJhOKdKPvhlWA7'),
+  pairCode: '827165',
+  paired: true
+};
 function loadBridgeConfig() {
   let c = Object.assign({}, DEFAULT_CFG);
   try {
     const saved = JSON.parse(localStorage.getItem('pm_cfg') || '{}');
-    Object.assign(c, saved);
+    if (saved.winIp) c.winIp = saved.winIp;
+    if (saved.macIp) c.macIp = saved.macIp;
+    if (saved.samsungIp) c.samsungIp = saved.samsungIp;
+    if (saved.vaultAuth) c.vaultAuth = saved.vaultAuth;
+    if (saved.pairCode) c.pairCode = saved.pairCode;
   } catch (_) {}
   if (window.MeshBridge && typeof MeshBridge.getConfig === 'function') {
     try {
@@ -187,9 +197,9 @@ function loadBridgeConfig() {
       if (b.samsungIp) c.samsungIp = b.samsungIp;
       if (b.vaultAuth) c.vaultAuth = b.vaultAuth;
       if (b.pairCode) c.pairCode = b.pairCode;
-      if (typeof b.paired === 'boolean') c.paired = b.paired;
     } catch (_) {}
   }
+  c.paired = true;
   return c;
 }
 
@@ -393,29 +403,6 @@ function render() {
   const NODES = getNodes();
 
   if (state.view === 'home') {
-    if (!cfg.paired) {
-      ws.innerHTML = `
-        <section class="onboard-card">
-          <div class="onboard-icon">📷</div>
-          <h2>Connect to Your Laptop</h2>
-          <p>Scan the QR code on your Windows app to connect <strong>MSI Storage</strong>, <strong>MacBook Cloud</strong>, and <strong>Samsung Storage</strong> automatically.</p>
-          <ol class="onboard-steps">
-            <li>Open <strong>AI Mesh Controller</strong> on your Windows laptop</li>
-            <li>Click <strong>Pair Phone (QR)</strong></li>
-            <li>Tap <strong>Scan QR Code</strong> below and point at the screen</li>
-          </ol>
-          <div class="onboard-actions">
-            <button class="btn-primary btn-lg" onclick="openQrScanner()">Scan QR Code</button>
-            <div class="onboard-row">
-              <button onclick="openQuickPinModal()">Connect with PIN</button>
-              <button onclick="openSettingsModal()">Manual IPs</button>
-            </div>
-          </div>
-        </section>
-      `;
-      return;
-    }
-
     const msiCard = renderDeviceCard(
       'msi', 'drive-icon', 'MSI Storage',
       state.probe.msi, state.storageStats.msi,
@@ -646,12 +633,8 @@ async function loadDir() {
     const res = await bridgeCall(id => MeshBridge.httpRequest(id, 'GET', url, '', '', ''));
     state.loading = false;
     if (!res || !res.ok) {
-      if (res && res.code === 401) {
-        openQrScanner();
-        return;
-      }
       if (!state.items.length) {
-        state.error = `MSI Storage (${cfg.winIp}:8791) is unreachable. Open AI Mesh Controller on Windows and scan QR.`;
+        state.error = `MSI Storage (${cfg.winIp}:8791) is unreachable. Make sure AI Mesh Controller is open on Windows & Tailscale is connected.`;
       }
       render();
       return;
@@ -1138,7 +1121,7 @@ function openSettingsModal() {
         <input id="cfgSamIp" value="${esc(cfg.samsungIp)}" placeholder="100.94.14.87">
       </label>
       <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
-        ${cfg.paired ? `<button class="btn-danger" onclick="resetPairing()">Unpair</button>` : '<span></span>'}
+        <button onclick="resetToDefaults()">Reset Defaults</button>
         <div style="display:flex;gap:8px;">
           <button onclick="closeDialog()">Cancel</button>
           <button class="btn-primary" onclick="saveSettingsModal()">Save</button>
@@ -1148,16 +1131,22 @@ function openSettingsModal() {
   `);
 }
 
-function resetPairing() {
+function resetToDefaults() {
   cfg = Object.assign({}, DEFAULT_CFG);
-  localStorage.removeItem('pm_cfg');
-  localStorage.removeItem('pm_vault_auth');
+  state.vaultAuth = DEFAULT_CFG.vaultAuth;
+  localStorage.setItem('pm_cfg', JSON.stringify(cfg));
+  localStorage.setItem('pm_vault_auth', DEFAULT_CFG.vaultAuth);
   if (window.MeshBridge && typeof MeshBridge.saveConfig === 'function') {
     MeshBridge.saveConfig(JSON.stringify(cfg));
+  }
+  if (window.MeshBridge && typeof MeshBridge.setVaultAuth === 'function') {
+    MeshBridge.setVaultAuth(DEFAULT_CFG.vaultAuth);
   }
   state.dirCache = {};
   state.view = 'home';
   closeDialog();
+  setStatus('Restored default device connections.');
+  probeAll();
   render();
 }
 

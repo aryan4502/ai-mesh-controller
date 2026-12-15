@@ -68,15 +68,19 @@ public final class MainActivity extends Activity {
     private static final String DEFAULT_MAC = "100.126.122.104";
     private static final String DEFAULT_SAMSUNG = "100.94.14.87";
     private static final String DEFAULT_WINDOWS = "100.116.73.47";
+    private static final String DEFAULT_VAULT_AUTH = "Basic " + Base64.encodeToString(
+        "aryan:OiuwWZdz9vzB_M5nDrEJhOKdKPvhlWA7".getBytes(StandardCharsets.UTF_8),
+        Base64.NO_WRAP
+    );
     private static final int REQ_CAMERA_PERM = 99;
     private static final int REQ_QR_SCAN = 45;
 
     private volatile String macIp = DEFAULT_MAC;
     private volatile String samsungIp = DEFAULT_SAMSUNG;
     private volatile String winIp = DEFAULT_WINDOWS;
-    private volatile String vaultAuth = "";
-    private volatile String pairCode = "";
-    private volatile boolean paired = false;
+    private volatile String vaultAuth = DEFAULT_VAULT_AUTH;
+    private volatile String pairCode = "827165";
+    private volatile boolean paired = true;
 
     private WebView browser;
     private TextView title;
@@ -95,11 +99,16 @@ public final class MainActivity extends Activity {
     private void loadPrefs() {
         SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
         macIp = p.getString("macIp", DEFAULT_MAC);
+        if (macIp == null || macIp.trim().isEmpty()) macIp = DEFAULT_MAC;
         samsungIp = p.getString("samsungIp", DEFAULT_SAMSUNG);
+        if (samsungIp == null || samsungIp.trim().isEmpty()) samsungIp = DEFAULT_SAMSUNG;
         winIp = p.getString("winIp", DEFAULT_WINDOWS);
-        vaultAuth = p.getString("vaultAuth", "");
-        pairCode = p.getString("pairCode", "");
-        paired = p.getBoolean("paired", false);
+        if (winIp == null || winIp.trim().isEmpty()) winIp = DEFAULT_WINDOWS;
+        vaultAuth = p.getString("vaultAuth", DEFAULT_VAULT_AUTH);
+        if (vaultAuth == null || vaultAuth.trim().isEmpty()) vaultAuth = DEFAULT_VAULT_AUTH;
+        pairCode = p.getString("pairCode", "827165");
+        if (pairCode == null || pairCode.trim().isEmpty()) pairCode = "827165";
+        paired = true;
     }
 
     private int dp(int value) {

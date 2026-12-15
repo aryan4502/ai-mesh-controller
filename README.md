@@ -2,11 +2,11 @@
 
 # AI Mesh Controller · Cloud Storage
 
-**Standalone Windows 11 & Android (Pixel) apps to access MSI Storage, MacBook Cloud, and Samsung Storage over Tailscale — with 1-Scan QR Pairing.**
+**Standalone Windows 11 & Android (Pixel) apps to access MSI Storage, MacBook Cloud, and Samsung Storage over Tailscale — Pre-Configured & Ready Out of the Box.**
 
 [![Download Windows Setup](https://img.shields.io/badge/Download_for_Windows-AI--Mesh--Controller--Setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Setup.exe)
 &nbsp;&nbsp;
-[![Download Android APK](https://img.shields.io/badge/Download_for_Pixel_%2F_Android-Pixel--Mesh--Android.apk_(v2.4)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
+[![Download Android APK](https://img.shields.io/badge/Download_for_Pixel_%2F_Android-Pixel--Mesh--Android.apk_(v2.5)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
 
 </div>
 
@@ -32,14 +32,14 @@
 ### 📱 2. Android Phone Installer (Pixel / Samsung)
 
 > [!TIP]
-> **Direct Download (Tap on your Pixel):** [**`Pixel-Mesh-Android.apk` (`v2.4` · Signed APK)**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
+> **Direct Download (Tap on your Pixel):** [**`Pixel-Mesh-Android.apk` (`v2.5` · Signed APK)**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
 >
 > - File location in repo: [`installers/Phone-Android/Pixel-Mesh-Android.apk`](installers/Phone-Android/Pixel-Mesh-Android.apk)
 
 **What it does:**
 - Clean mobile Cloud Storage app showing **3 devices**: **MSI Storage**, **MacBook Cloud**, and **Samsung Storage**.
 - Live **Free / Used / Total GB** storage bars and green **Connected** indicators.
-- Built-in **Scan QR** camera button — scan the QR code shown on Windows once to auto-connect & pair all 3 devices.
+- Pre-configured with **MSI Storage**, **MacBook Cloud**, and **Samsung Storage** out of the box (no QR scan or setup screen needed).
 - Fast inline **Photo / Video / Audio / PDF / Text** preview, **Grid / List** toggle, search filter, **New Folder**, **Rename**, **Trash**, and **Multi-File Upload** with live progress.
 
 ---
@@ -57,7 +57,7 @@
 | Folder | Purpose |
 | :--- | :--- |
 | [`installers/PC-Windows/`](installers/PC-Windows/) | Standalone Windows Setup (`.exe`) & Portable ZIP |
-| [`installers/Phone-Android/`](installers/Phone-Android/) | Signed standalone Android APK (`v2.4`) |
+| [`installers/Phone-Android/`](installers/Phone-Android/) | Signed standalone Android APK (`v2.5`) |
 | [`src-tauri/`](src-tauri/) | Rust + Tauri v2 backend, native Windows storage server (`win_share.rs`), streaming upload/media proxy |
 | [`ui/`](ui/) | Windows desktop Cloud Storage UI & offline SVG QR code generator |
 | [`pixel-mesh/`](pixel-mesh/) | Android APK source (`android/MainActivity.java`, `android/res/raw/dashboard.html`, `Build-Android.ps1`) |
