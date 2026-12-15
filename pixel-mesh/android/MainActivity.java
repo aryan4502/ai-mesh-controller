@@ -772,7 +772,7 @@ public final class MainActivity extends Activity {
                 executor.execute(() -> { try { sam.set(tcpOpen(sIp, 8005)); } finally { latch.countDown(); } });
                 executor.execute(() -> { try { macC.set(tcpOpen(mIp, 8005)); } finally { latch.countDown(); } });
                 executor.execute(() -> { try { winG.set(tcpOpen(wIp, 8791)); } finally { latch.countDown(); } });
-                try { latch.await(1500, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
+                try { latch.await(3000, TimeUnit.MILLISECONDS); } catch (InterruptedException ignored) {}
                 JSONObject map = new JSONObject();
                 try {
                     map.put("samsung", sam.get());
@@ -786,7 +786,7 @@ public final class MainActivity extends Activity {
 
         private boolean tcpOpen(String host, int port) {
             try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress(host, port), 1100);
+                s.connect(new InetSocketAddress(host, port), 2500);
                 return true;
             } catch (Exception e) {
                 return false;
