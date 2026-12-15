@@ -1,38 +1,64 @@
-# AI Mesh Controller
+<div align="center">
 
-Fast, standalone **Cloud Storage** controller for **Windows 11** (Rust + Tauri v2) and **Android** (**Pixel Mesh v2.1** APK) across **MSI Storage (Windows)**, **MacBook Cloud (Zorin)**, and **Samsung Storage (Android)** over Tailscale.
+# AI Mesh Controller · Cloud Storage
 
-No AI server clutter, no Node.js dependency, and no source code needed — download either installer and run directly.
+**Standalone Windows 11 & Android (Pixel) apps to access MSI Storage, MacBook Cloud, and Samsung Storage over Tailscale — with 1-Scan QR Pairing.**
 
----
+[![Download Windows Setup](https://img.shields.io/badge/Download_for_Windows-AI--Mesh--Controller--Setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Setup.exe)
+&nbsp;&nbsp;
+[![Download Android APK](https://img.shields.io/badge/Download_for_Pixel_%2F_Android-Pixel--Mesh--Android.apk_(v2.1)-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
 
-## 📦 Direct Download — Standalone Installers
-
-| Platform | Package | Direct Download | What It Includes |
-| :--- | :--- | :--- | :--- |
-| **💻 Windows 11 (PC)** | **Standalone Setup Installer** (Recommended) | [**Download `AI-Mesh-Controller-Setup.exe`**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Setup.exe) | Full NSIS installer (`v0.2.0`): installs app, Desktop shortcut, Windows Firewall rule (`:8791`), built-in Rust Windows Storage server, and default `nodes.json`. |
-| **💻 Windows 11 (PC)** | **Portable ZIP** (No Install) | [**Download `AI-Mesh-Controller-Windows.zip`**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Windows.zip) | Extract anywhere and double-click `ai-mesh-controller.exe`. |
-| **📱 Android (Phone)** | **Pixel Mesh APK (`v2.1`)** | [**Download `Pixel-Mesh-Android.apk`**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk) | Signed standalone APK (`v2` & `v3`) for **MSI Storage**, **MacBook Cloud**, and **Samsung Storage**, with built-in **Scan QR** one-tap pairing. |
-
-> **Repo Paths:** [`installers/PC-Windows/AI-Mesh-Controller-Setup.exe`](installers/PC-Windows/AI-Mesh-Controller-Setup.exe) · [`installers/PC-Windows/AI-Mesh-Controller-Windows.zip`](installers/PC-Windows/AI-Mesh-Controller-Windows.zip) · [`installers/Phone-Android/Pixel-Mesh-Android.apk`](installers/Phone-Android/Pixel-Mesh-Android.apk)
+</div>
 
 ---
 
-## ✨ Key Features
+## 📦 Download Installers (Standalone — No Source Code Needed)
 
-- **1-Scan QR Phone Pairing**:
-  - Click **Pair Phone (QR)** in the Windows app and scan it with **Scan QR** in the Android app — automatically connects **MSI Storage**, **MacBook Cloud**, and **Samsung Storage** in one step.
-- **Live Device Storage & Capacity Bars**:
-  - Home dashboard on both Windows and Android shows **Connected / Offline** green status dots and live **Free / Used / Total GB** storage bars.
-- **Built-in Native Windows Storage Server (`:8791`)**:
-  - Runs directly inside `ai-mesh-controller.exe` (no Node.js or external scripts needed) — shares `Desktop`, `Documents`, `Downloads`, `Pictures`, `Videos`, `Music`, and `MeshShare` with byte-range streaming & fast uploads.
-- **Fast Cloud File Manager**:
-  - Browse, search, List / Photo Grid views, inline video/audio/photo/PDF/text preview, Drag & Drop upload (Windows), Multi-file upload (Android), New Folder, Rename, and Trash.
+### 💻 1. Windows PC Installer (MSI / Windows 11)
+
+> [!IMPORTANT]
+> **Direct Download:** [**`AI-Mesh-Controller-Setup.exe` (`v0.2.0` · 2.63 MB)**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Setup.exe)
+>
+> - File location in repo: [`installers/PC-Windows/AI-Mesh-Controller-Setup.exe`](installers/PC-Windows/AI-Mesh-Controller-Setup.exe)
+> - Portable ZIP (no installation): [**`AI-Mesh-Controller-Windows.zip`**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Windows.zip)
+
+**What it does:**
+- Installs the native desktop app, adds a **Desktop shortcut**, and configures the Windows Firewall rule (`:8791`).
+- Built-in **Windows Storage Server** (`Desktop`, `Documents`, `Downloads`, `Pictures`, `Videos`, `Music`, `MeshShare`) — no Node.js or external scripts needed.
+- Shows live storage usage & capacity bars for **Samsung Storage** and **MacBook Cloud**, plus a **Pair Phone (QR)** button.
 
 ---
 
-## 🚀 Quick Setup (Even on a Freshly Reset PC)
+### 📱 2. Android Phone Installer (Pixel / Samsung)
 
-1. Install & sign into **Tailscale** on your Windows PC, MacBook Air, and Android phone(s).
-2. Run **`AI-Mesh-Controller-Setup.exe`** on Windows and open **AI Mesh Controller**.
-3. Install **`Pixel-Mesh-Android.apk`** on your phone, tap **Scan QR**, and point at the QR code on your Windows app (**Pair Phone (QR)**).
+> [!TIP]
+> **Direct Download (Tap on your Pixel):** [**`Pixel-Mesh-Android.apk` (`v2.1` · Signed APK)**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk)
+>
+> - File location in repo: [`installers/Phone-Android/Pixel-Mesh-Android.apk`](installers/Phone-Android/Pixel-Mesh-Android.apk)
+
+**What it does:**
+- Clean mobile Cloud Storage app showing **3 devices**: **MSI Storage**, **MacBook Cloud**, and **Samsung Storage**.
+- Live **Free / Used / Total GB** storage bars and green **Connected** indicators.
+- Built-in **Scan QR** camera button — scan the QR code shown on Windows once to auto-connect & pair all 3 devices.
+- Fast inline **Photo / Video / Audio / PDF / Text** preview, **Grid / List** toggle, search filter, **New Folder**, **Rename**, **Trash**, and **Multi-File Upload** with live progress.
+
+---
+
+## 🚀 3-Step Setup (Even After a PC Reset)
+
+1. **Tailscale:** Install & sign into Tailscale on your **Windows PC**, **MacBook Air**, and **Android phone(s)**.
+2. **Windows:** Download & run [**`AI-Mesh-Controller-Setup.exe`**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/PC-Windows/AI-Mesh-Controller-Setup.exe), open **AI Mesh Controller**, and click **Pair Phone (QR)**.
+3. **Pixel Phone:** Download & install [**`Pixel-Mesh-Android.apk`**](https://github.com/aryan4502/ai-mesh-controller/raw/main/installers/Phone-Android/Pixel-Mesh-Android.apk), open **Pixel Mesh**, tap **Scan QR**, and point at the QR code on your PC screen.
+
+---
+
+## 🗂️ Source Structure
+
+| Folder | Purpose |
+| :--- | :--- |
+| [`installers/PC-Windows/`](installers/PC-Windows/) | Standalone Windows Setup (`.exe`) & Portable ZIP |
+| [`installers/Phone-Android/`](installers/Phone-Android/) | Signed standalone Android APK (`v2.1`) |
+| [`src-tauri/`](src-tauri/) | Rust + Tauri v2 backend, native Windows storage server (`win_share.rs`), streaming upload/media proxy |
+| [`ui/`](ui/) | Windows desktop Cloud Storage UI & offline SVG QR code generator |
+| [`pixel-mesh/`](pixel-mesh/) | Android APK source (`android/MainActivity.java`, `android/res/raw/dashboard.html`, `Build-Android.ps1`) |
+| [`nodes.json`](nodes.json) | Default device registry (bundled inside Windows installer) |
