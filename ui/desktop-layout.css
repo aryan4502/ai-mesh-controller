@@ -78,7 +78,7 @@
 .qr-modal-body { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; padding-top: 4px; }
 .qr-hint { font-size: 13px; color: #c7c9ce; margin: 0; line-height: 1.45; }
 .qr-svg-wrap { padding: 14px; background: #ffffff; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35); }
-.qr-meta { font-size: 11.5px; color: #9ea3ae; word-break: break-all; background: #141517; border: 1px solid #2e3035; border-radius: 8px; padding: 8px 12px; width: 100%; }
+.qr-meta { font-size: 13.5px; font-weight: 600; color: #eef0f4; word-break: break-word; background: #141517; border: 1px solid #2e3035; border-radius: 10px; padding: 10px 14px; width: 100%; letter-spacing: 0.02em; }
 .workspace-section { font-size: 20px; margin: 8px 0 0; }
 .device-grid { gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .device-grid .device-card {

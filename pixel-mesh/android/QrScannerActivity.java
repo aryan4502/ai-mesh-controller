@@ -45,6 +45,8 @@ public final class QrScannerActivity extends Activity implements SurfaceHolder.C
     private final QRCodeReader reader = new QRCodeReader();
     private final Map<DecodeHintType, Object> hints = new EnumMap<>(DecodeHintType.class);
     private int frameCounter = 0;
+    private volatile int previewW = 0;
+    private volatile int previewH = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -176,6 +178,9 @@ public final class QrScannerActivity extends Activity implements SurfaceHolder.C
                 params.setPreviewSize(best.width, best.height);
             }
             camera.setParameters(params);
+            Camera.Size actual = camera.getParameters().getPreviewSize();
+            previewW = actual.width;
+            previewH = actual.height;
             camera.setPreviewDisplay(surfaceView.getHolder());
             camera.setPreviewCallback(this);
             camera.startPreview();
@@ -219,27 +224,23 @@ public final class QrScannerActivity extends Activity implements SurfaceHolder.C
 
     @Override
     public void onPreviewFrame(byte[] data, Camera cam) {
-        if (finished.get() || data == null || !busy.compareAndSet(false, true)) return;
-        final Camera.Size sz;
-        try {
-            sz = cam.getParameters().getPreviewSize();
-        } catch (Exception e) {
-            busy.set(false);
-            return;
-        }
-        final int w = sz.width;
-        final int h = sz.height;
+        if (finished.get() || data == null || previewW <= 0 || previewH <= 0 || !busy.compareAndSet(false, true)) return;
+        final int w = previewW;
+        final int h = previewH;
         final int tick = frameCounter++;
         decoderExec.execute(() -> {
             try {
                 if (finished.get()) return;
-                // Crop center 70% on most frames for speed, full frame every 4th frame
-                int cw = (tick % 4 == 0) ? w : (int) (w * 0.72f);
-                int ch = (tick % 4 == 0) ? h : (int) (h * 0.72f);
+                int cw = (tick % 3 == 0) ? w : (int) (w * 0.72f);
+                int ch = (tick % 3 == 0) ? h : (int) (h * 0.72f);
                 int left = (w - cw) / 2;
                 int top = (h - ch) / 2;
                 PlanarYUVLuminanceSource src = new PlanarYUVLuminanceSource(data, w, h, left, top, cw, ch, false);
-                BinaryBitmap bmp = new BinaryBitmap(new HybridBinarizer(src));
+                com.google.zxing.Binarizer bin = (tick % 2 == 0)
+                    ? new HybridBinarizer(src)
+                    : new com.google.zxing.common.GlobalHistogramBinarizer(src);
+                BinaryBitmap bmp = new BinaryBitmap(bin);
+                reader.reset();
                 Result res = reader.decode(bmp, hints);
                 if (res != null && res.getText() != null && finished.compareAndSet(false, true)) {
                     final String text = res.getText();
@@ -251,7 +252,6 @@ public final class QrScannerActivity extends Activity implements SurfaceHolder.C
                     });
                 }
             } catch (Exception ignored) {
-                reader.reset();
             } finally {
                 busy.set(false);
             }

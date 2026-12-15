@@ -1076,8 +1076,11 @@ async function applyQrPairingPayload(rawText) {
           MeshBridge.saveConfig(JSON.stringify(cfg));
         }
       } catch (_) {}
+      setStatus('Paired with MSI Laptop!');
     } else if (res && res.code === 401) {
-      setStatus('Incorrect PIN. Check Quick PIN on Windows app.');
+      setStatus('Wrong PIN — check Quick PIN on Windows app.');
+    } else {
+      setStatus(`Cannot reach ${cfg.winIp}:8791 — make sure Windows app is updated & Tailscale is ON on both devices.`);
     }
   }
 
